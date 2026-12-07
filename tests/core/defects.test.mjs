@@ -8,6 +8,7 @@ import { callTool, TOOLS } from '../../lib/core/mcp.js';
 import { todayVN } from '../../lib/core/text.js';
 import { fakeDb, seed, PR, P } from './fake-db.mjs';
 
+process.env.SHARE_SECRET ??= 'test-secret';
 const today = todayVN();
 let F;
 const writer = () => ({ key_id: 'k1', name: 'test', scopes: ['read', 'write'], actor: { id: P.quang, full_name: 'Võ Ngọc Quang' } });
@@ -107,4 +108,43 @@ test('MCP: tool defects có mặt; khoá chỉ đọc không ghi được; bot k
   await callTool('defects', { action: 'report_fixed', code: defectCode('i-1'), photo_url: 'https://a.example.com/p.jpg' }, writer());
   assert.equal(issuesOf('ct1').find(x => x.id === 'i-1').status, 'FIXING');
   assert.ok(F.tables.ai_audit_log.length >= 1, 'lệnh ghi phải vào nhật ký kiểm toán');
+});
+
+test('tin cho đội: mỗi đội 1 đoạn ngắn + link PDF, không dán link ảnh dài; có link tổng', async () => {
+  process.env.SHARE_SECRET = 'test-secret';
+  const r = await listDefects({ project: 'Sunrise' });
+  assert.equal(r.doi.length, 2);
+  const son = r.doi.find(d => d.doi === 'Tổ sơn');
+  assert.equal(son.so_loi, 2);
+  assert.match(son.text, /📄 Ảnh \+ PDF: https:\/\/dqh\.vercel\.app\/api\/loi\/[\w-]+\.[\w-]+\.pdf/);
+  assert.doesNotMatch(r.text, /storage\/v1\/object/, 'không dán link ảnh dài vào tin');
+  assert.match(r.text, /Tổng hợp mọi đội/);
+  assert.equal(r.pdf_tong.length, 1);
+});
+
+test('link PDF có ký: đúng công trình + đội, sửa token là bị chặn, hết hạn báo rõ', async () => {
+  process.env.SHARE_SECRET = 'test-secret';
+  const { signShare, verifyShare } = await import('../../lib/core/share.js');
+  const { defectPdfUrl, defectRowsForPdf } = await import('../../lib/core/defects.js');
+  const tok = defectPdfUrl(PR.ct, 'Tổ sơn').match(/\/api\/loi\/(.+)\.pdf$/)[1];
+  const p = verifyShare(tok, 'loi');
+  assert.equal(p.p, PR.ct); assert.equal(p.t, 'Tổ sơn');
+  assert.throws(() => verifyShare(tok.slice(0, -2) + 'xx', 'loi'), /không hợp lệ/);
+  const [body] = tok.split('.');
+  const forged = Buffer.from(JSON.stringify({ k: 'loi', p: PR.ct, t: '*', e: 9e9 })).toString('base64url');
+  assert.throws(() => verifyShare(forged + '.' + tok.split('.')[1], 'loi'), /không hợp lệ/);
+  assert.ok(body);
+  assert.throws(() => verifyShare(signShare({ k: 'loi', p: PR.ct, t: '*' }, -1), 'loi'), /hết hạn/);
+  const d = await defectRowsForPdf({ projectId: PR.ct, team: 'Tổ sơn' });
+  assert.equal(d.projectName, 'Căn hộ Sunrise Q7');
+  assert.deepEqual(d.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
+});
+
+test('HTML PDF lỗi: có mã, vị trí, ảnh sau khi đã báo sửa; không có lỗi thì báo cảm ơn', async () => {
+  const { buildDefectsHtml } = await import('../../lib/core/defectsPdf.js');
+  const html = buildDefectsHtml({ projectName: 'Q7 <x>', team: 'Tổ sơn', today: '2026-12-08', items: [
+    { ma: 'L7K2Q', mo_ta: 'Bộp', vi_tri: 'Lầu 2 · sảnh', hang_muc: 'Sơn', han: '2026-12-10', qua_han: false, status: 'FIXING', img: 'data:image/jpeg;base64,AA', imgAfter: 'data:image/jpeg;base64,BB' }] });
+  assert.match(html, /L7K2Q/); assert.match(html, /Lầu 2 · sảnh/); assert.match(html, /class="after"/);
+  assert.match(html, /Q7 &lt;x&gt;/, 'phải escape tên');
+  assert.match(buildDefectsHtml({ projectName: 'Q7', team: '*', today: '2026-12-08', items: [] }), /Không còn lỗi/);
 });

@@ -25,9 +25,17 @@
         "api/khai-toan/pdf.js": {
             "maxDuration": 30,
             "includeFiles": "public/khai-toan/{calc.js,print-template.js,fonts/*.ttf}"
+        },
+        "api/loi/pdf.js": {
+            "maxDuration": 30,
+            "includeFiles": "public/khai-toan/fonts/*.ttf"
         }
     },
     "rewrites": [
+        {
+            "source": "/api/loi/(.*)\\.pdf",
+            "destination": "/api/loi/pdf?t=$1"
+        },
         {
             "source": "/api/khai-toan/(.*)\\.pdf",
             "destination": "/api/khai-toan/pdf"
