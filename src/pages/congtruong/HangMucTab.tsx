@@ -5,7 +5,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import {
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
-    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, distinctValues,
+    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, defectCode, distinctValues,
 } from './hangMucLogic'
 import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
@@ -415,12 +415,12 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 <Thumb url={i.photoAfter} label="Sau" />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
-                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
+                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i.id)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
                                                 {locationOf(i) && <div className="text-[12px] font-medium text-[#7A1216]">{locationOf(i)}</div>}
                                                 <div className="text-[12px] text-slate-500 mt-0.5">
                                                     {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}
                                                 </div>
-                                                {isWaitingCheck(i) && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">Tổ báo đã sửa — chờ giám sát kiểm tại chỗ</div>}
+                                                {isWaitingCheck(i) && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">Tổ báo đã sửa — chờ giám sát kiểm tại chỗ{(i as SiteIssue & { fixNote?: string }).fixNote ? `: ${(i as SiteIssue & { fixNote?: string }).fixNote}` : ''}</div>}
                                             </div>
                                         </div>
                                         {editId === i.id && <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">

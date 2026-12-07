@@ -144,8 +144,8 @@ test('MCP: initialize, 10 tool, xem trước rồi mới ghi, khoá chỉ đọc
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(await handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, writer()), null);
   const list = await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, writer());
-  assert.equal(list.result.tools.length, 12);
-  assert.equal(TOOLS.length, 12);
+  assert.equal(list.result.tools.length, 13);
+  assert.equal(TOOLS.length, 13);
 
   const args = { title: 'Kiểm tra điện', project: 'Q7', assignee: 'Thắng', due_date: '2026-11-06' };
   const pv = await handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_task', arguments: args } }, writer());
@@ -201,7 +201,7 @@ test('HTTP: không khoá -> 401; khoá đúng -> đọc được; khoá thu hồ
   const noWrite = await call('POST', '/api/v1/tasks', { headers: { authorization: 'Bearer ' + key }, body: { title: 'x' } });
   assert.equal(noWrite.status, 403);
   const mcp = await call('POST', '/api/mcp', { headers: { authorization: 'Bearer ' + key }, body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
-  assert.equal(mcp.body.result.tools.length, 12);
+  assert.equal(mcp.body.result.tools.length, 13);
   F.tables.ai_api_keys[0].revoked_at = '2026-01-01';
   assert.equal((await call('GET', '/api/v1/tasks', { headers: { authorization: 'Bearer ' + key } })).status, 401);
   assert.equal((await call('POST', '/api/send-telegram', { body: { userId: P.thang, message: 'x' } })).status, 401);
@@ -276,7 +276,7 @@ test('kênh chat Zalo/Telegram: liên kết bằng email, hỏi việc, giao vi�
   assert.equal(await handleChatMessage({ channel: 'zalo', senderId: '0901', text: 'không', llm: script([]) }), 'Đã huỷ, không ghi gì.');
 
   const decl = toolDeclarations();
-  assert.equal(decl.length, 12);
+  assert.equal(decl.length, 13);
   assert.ok(decl.every(d => !d.parametersJsonSchema.properties.sender && !d.parametersJsonSchema.properties.confirm));
 });
 

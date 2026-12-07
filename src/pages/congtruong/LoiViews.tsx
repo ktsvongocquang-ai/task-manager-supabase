@@ -4,7 +4,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
 import {
-    CAUSES, DEFAULT_FLOORS, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
+    CAUSES, DEFAULT_FLOORS, defectCode, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
     locationOf, teamSummary, todayLocal,
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
@@ -408,7 +408,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                                     {overdue && <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white">Quá hạn</span>}
                                 </div>
                                 <div className="p-2">
-                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2">{issue.title || task.name}</div>
+                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2"><span className="mr-1 text-[10px] font-bold text-white bg-[#7A1216] rounded px-1 py-0.5 align-middle">{defectCode(issue.id)}</span>{issue.title || task.name}</div>
                                     {locationOf(issue) && <div className="text-[12px] text-[#7A1216] font-medium truncate">{locationOf(issue)}</div>}
                                     <div className="text-[11px] text-slate-500 truncate">{team} · {task.name}</div>
                                 </div>

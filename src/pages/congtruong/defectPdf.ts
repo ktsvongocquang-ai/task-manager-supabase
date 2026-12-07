@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf'
-import { beforePhotos, locationOf, type SiteIssue } from './hangMucLogic'
+import { beforePhotos, defectCode, locationOf, type SiteIssue } from './hangMucLogic'
 
 /**
  * PDF DANH SÁCH LỖI GỬI ĐỘI / NHÀ THẦU.
@@ -67,7 +67,7 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
     text('DANH SÁCH LỖI CẦN KHẮC PHỤC', M, y + 34, 34, 700); y += 62
     text(input.projectName, M, y + 26, 24, 600, '#7A1216'); y += 42
     text(`Gửi: ${input.team}   ·   Ngày: ${fmtD(input.today)}   ·   ${input.items.length} lỗi${input.author ? `   ·   Lập: ${input.author}` : ''}`, M, y + 20, 19, 400, '#555'); y += 36
-    wrap('Sửa đúng hạn, chụp ảnh sau khi sửa và trả lời theo số lỗi (VD "Lỗi 3 xong") trong nhóm Zalo. Lỗi chỉ đóng khi giám sát DQH kiểm tra tại chỗ. Bấm vào ảnh để xem ảnh gốc.', 17, 400, W - 2 * M)
+    wrap(`Sửa đúng hạn. Sửa xong nhắn vào nhóm Zalo: mã lỗi + "xong" KÈM ẢNH sau khi sửa (VD "${input.items[0] ? defectCode(input.items[0].issue.id) : 'L7K2Q'} xong"). Lỗi chỉ đóng khi giám sát DQH kiểm tra tại chỗ. Bấm vào ảnh để xem ảnh gốc.`, 17, 400, W - 2 * M)
         .forEach(l => { text(l, M, y + 18, 17, 400, '#333'); y += 25 })
     y += 10
 
@@ -100,10 +100,12 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
                 text(tag, px + pw - tw / 2 - 8, y + 27, 15, 700, '#fff', 'center')
             }
         }
-        // Số lỗi đè lên góc ảnh
-        g.beginPath(); g.arc(x0 + 30, y + 30, 22, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill()
-        g.beginPath(); g.arc(x0 + 30, y + 30, 19, 0, Math.PI * 2); g.fillStyle = iss.status === 'RESOLVED' ? '#3FA86B' : '#E5484D'; g.fill()
-        text(String(it.no), x0 + 30, y + 37, 19, 700, '#fff', 'center')
+        // Mã lỗi (duy nhất 1 cách gọi lỗi) đè góc trái trên ảnh — thợ nhắn "<mã> xong"
+        const code = defectCode(iss.id)
+        g.font = `700 22px ${FONT}`; const cwid = g.measureText(code).width + 24
+        g.fillStyle = '#fff'; g.fillRect(x0 + 6, y + 6, cwid + 6, 40)
+        g.fillStyle = iss.status === 'RESOLVED' ? '#3FA86B' : '#C8102E'; g.fillRect(x0 + 9, y + 9, cwid, 34)
+        text(code, x0 + 9 + cwid / 2, y + 34, 22, 700, '#fff', 'center')
 
         let ty = y + ph + 30
         wrap(iss.title || 'Lỗi chưa mô tả', 21, 700, cw - 4, 2).forEach(l => { text(l, x0, ty, 21, 700); ty += 27 })

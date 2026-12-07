@@ -190,7 +190,7 @@ export function filterIssues(rows: IssueRow[], f: IssueFilter): IssueRow[] {
             : f.status === 'waiting' ? isWaitingCheck(r.issue)
             : f.status === 'overdue' ? r.issue.status !== 'RESOLVED' && !!r.issue.dueDate && r.issue.dueDate < (f.today || todayLocal())
             : r.issue.status !== 'RESOLVED') &&
-        (!q || fold([r.issue.title, r.issue.area, r.issue.floor, r.task.name, r.team].join(' ')).includes(q)))
+        (!q || fold([r.issue.title, r.issue.area, r.issue.floor, r.task.name, r.team, defectCode(r.issue.id)].join(' ')).includes(q)))
         .sort((a, b) => Number(a.issue.status === 'RESOLVED') - Number(b.issue.status === 'RESOLVED')
             || String(a.issue.dueDate || '9999').localeCompare(String(b.issue.dueDate || '9999'))
             || String(b.issue.createdAt).localeCompare(String(a.issue.createdAt)))
@@ -227,4 +227,11 @@ export function teamSummary(rows: IssueRow[], today: string): TeamSummary[] {
         m.set(k, s)
     }
     return [...m.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open || a.team.localeCompare(b.team))
+}
+
+/** Mã lỗi ngắn, cố định theo id (VD "L7K2Q"): in trên PDF, thợ nhắn "<mã> xong" trong nhóm Zalo. Giống defectCode() ở lib/core/defects.js. */
+export function defectCode(id: string): string {
+    let h = 5381
+    for (const ch of String(id || '')) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0
+    return 'L' + h.toString(36).toUpperCase().padStart(4, '0').slice(-4)
 }

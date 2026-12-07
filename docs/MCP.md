@@ -172,3 +172,25 @@ khoá chỉ đọc bị chặn ghi, khoá thu hồi bị chặn, định tuyến
 
 - Khoá API đọc được dữ liệu của mọi dự án (không theo RLS từng người) — chỉ cấp cho trợ lý của quản lý.
 - Gói Vercel Hobby tối đa 12 function: thư mục `api/` đang dùng đúng 12 (`send-telegram` đã gộp vào `api/v1.js`).
+
+## Lỗi thi công qua bot Zalo (tool `defects`)
+
+Mỗi lỗi có **mã cố định** dạng `L7K2Q` (tính từ id lỗi, app và server ra cùng mã). Mã in trên PDF gửi đội và hiện trong app.
+
+| Người trong nhóm Zalo nhắn | Bot gọi | Kết quả trong app |
+|---|---|---|
+| Thợ: "L7K2Q xong" + ảnh | `defects` action=`report_fixed`, code, photo_url | Lỗi sang "Tổ báo đã sửa, chờ giám sát kiểm", có ảnh sau |
+| Thợ: "L7K2Q xong" (không ảnh) | như trên | Báo lỗi, bot nhắc gửi ảnh |
+| Giám sát: "L7K2Q chưa đạt, còn lệch 5mm" | action=`reopen` | Lỗi về "Chưa sửa", bỏ ảnh sửa cũ |
+| Giám sát: ảnh + "lỗi: đế âm lệch tim, lầu 2 P.ngủ 1, đội điện" | action=`add` | Lỗi mới, tự chọn hạng mục theo đội, hạn 2 ngày (nặng 5 ngày) |
+| "Tổ sơn còn lỗi gì?" / 7h sáng | action=`list`, team | Trả `text` để đăng nhóm |
+
+Bot **không có cách đóng lỗi**: chỉ giám sát kiểm tại chỗ rồi bấm "Kiểm xong · Đóng" trong app.
+Ảnh từ Zalo được tải về và lưu vào kho `project-media` (link Zalo hết hạn sau vài ngày).
+
+Gợi ý hướng dẫn cho bot (dán vào phần chỉ dẫn hệ thống của Javis):
+
+> Trong nhóm Zalo công trình, chỉ phản hồi khi tin nhắn có mã lỗi dạng L + 4 ký tự, hoặc nhắc tên bot.
+> "<mã> xong" kèm ảnh → defects report_fixed (photo_url = link ảnh vừa gửi). Không ảnh → nhắc "gửi ảnh sau khi sửa".
+> Không bao giờ nói lỗi đã đóng. Không bình luận, không trả lời tin nhắn khác trong nhóm.
+> 7h sáng mỗi ngày: defects list theo đội của nhóm, đăng nguyên phần text nếu có lỗi.
