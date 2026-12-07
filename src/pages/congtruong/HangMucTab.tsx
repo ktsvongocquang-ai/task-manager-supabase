@@ -162,9 +162,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
                 <button onClick={() => canWrite ? setReportOpen(true) : onOpenDiary()} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
-                    <div className="text-[11px] text-slate-500">Báo cáo hôm nay</div>
+                    <div className="text-[11px] text-slate-500">Báo cáo</div>
                     <div className={`text-sm font-bold flex items-center gap-1 ${diaryToday ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Gom{quickToday ? ` · ${quickToday}` : ''}</>}
+                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Gửi{quickToday ? ` · ${quickToday} ảnh` : ''}</>}
                     </div>
                 </button>
             </div>

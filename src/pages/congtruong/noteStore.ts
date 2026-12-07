@@ -2,6 +2,7 @@ import { openDB } from 'idb'
 import { supabase } from '../../services/supabase'
 import { uploadFile } from '../../utils/uploadUtils'
 import { isNetworkError } from '../../services/offlineQueue'
+import { noteText } from './reportText'
 
 /**
  * GHI NHANH TRONG NGÀY (ảnh + 1 câu nói) → 1 dòng daily_logs entry_mode='photo'.
@@ -26,17 +27,6 @@ export async function pendingNotes(projectId?: string): Promise<Pending[]> {
         const all = (await (await db()).getAll('pending')) as Pending[]
         return all.filter(p => !projectId || p.projectId === projectId).sort((a, b) => a.at - b.at)
     } catch { return [] }
-}
-
-/** Chữ lưu vào cột notes: "[Lầu 2] [Vật tư về] câu nói". Gom báo cáo tách lại được. */
-export const noteText = (n: Pick<QuickNote, 'text' | 'floor' | 'tag'>) =>
-    [n.floor ? `[${n.floor}]` : '', n.tag ? `[${n.tag}]` : '', n.text.trim()].filter(Boolean).join(' ')
-
-export const parseNoteText = (s: string | null | undefined) => {
-    let rest = String(s || '').trim()
-    const tags: string[] = []
-    for (let m = rest.match(/^\[([^\]]+)\]\s*/); m; m = rest.match(/^\[([^\]]+)\]\s*/)) { tags.push(m[1]); rest = rest.slice(m[0].length) }
-    return { tags, text: rest }
 }
 
 async function sendOne(n: QuickNote, blobs: Blob[]): Promise<string | null> {

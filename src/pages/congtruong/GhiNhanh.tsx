@@ -9,7 +9,12 @@ import {
 } from './hangMucLogic'
 import { VoiceButton } from './VoiceInput'
 import { appendSpoken } from './voiceText'
-import { parseNoteText, pendingNotes, saveQuickNote } from './noteStore'
+import { pendingNotes, saveQuickNote } from './noteStore'
+import {
+    INTERNAL_TAGS, NOTE_TAGS, SESSION_LABEL, clientText, companySections, companyShortText, inSession, isInternal, newToday, parseNoteText,
+    safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, type Session,
+} from './reportText'
+import { buildDefectPdf, shareOrDownloadPdf } from './defectPdf'
 import { buildDiaryPdf } from './diaryPdf'
 
 /**
@@ -21,7 +26,6 @@ import { buildDiaryPdf } from './diaryPdf'
 
 export type DayLog = LogLike & { entry_mode?: string | null; notes?: string | null; photo_urls?: string[] | null; created_at?: string | null; today_summary?: string | null; tomorrow_plan?: string | null }
 
-const TAGS = ['Đang làm', 'Xong', 'Vật tư về', 'Chờ vật tư', 'Hiện trạng', 'Nghiệm thu', 'Vệ sinh – an toàn']
 const MAX_PHOTOS = 4
 
 const lastKey = (p: string) => `dqh.nhanh.last.${p}`
@@ -37,9 +41,9 @@ const Chips = ({ values, value, onPick }: { values: string[]; value: string; onP
     </div>
 )
 
-const Sheet = ({ title, onClose, children, footer }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) => (
+const Sheet = ({ title, onClose, children, footer, tall }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; tall?: boolean }) => (
     <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
-        <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
+        <div className={`bg-slate-50 w-full sm:max-w-lg max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl ${tall ? 'h-[90vh]' : ''}`} onClick={e => e.stopPropagation()}>
             <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2 rounded-t-2xl">
                 <div className="flex-1 font-bold text-slate-900">{title}</div>
                 <button onClick={onClose} className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500" aria-label="Đóng"><X className="w-5 h-5" /></button>
@@ -148,8 +152,8 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </div>
 
             <div>
-                <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Nhãn</p>
-                <Chips values={TAGS} value={tag} onPick={setTag} />
+                <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Nhãn {INTERNAL_TAGS.some(t => fold(t) === fold(tag)) && <span className="text-amber-700">· nội bộ, không gửi khách</span>}</p>
+                <Chips values={NOTE_TAGS} value={tag} onPick={setTag} />
             </div>
             {taskOpts.length > 0 && <div>
                 <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Hạng mục</p>
@@ -169,7 +173,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     )
 }
 
-// ── GOM BÁO CÁO CUỐI NGÀY ──────────────────────────────────────────────────
+// ── BÁO CÁO: KHÁCH · CÔNG TY · ĐỘI ─────────────────────────────────────────
 
 interface ReportProps {
     projectId: string; projectName: string; authorName?: string; engineerId?: string | null
@@ -179,171 +183,253 @@ interface ReportProps {
     onClose: () => void
 }
 
-const localDay = (iso?: string | null) => (iso ? todayLocal(new Date(iso)) : '')
+type Audience = 'khach' | 'congty' | 'doi'
 const fmtDay = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
 const hhmm = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 
+const TabBtn = ({ v, cur, label, sub, onPick }: { v: Audience; cur: Audience; label: string; sub: string; onPick: (v: Audience) => void }) => (
+    <button type="button" onClick={() => onPick(v)} className={`flex-1 py-2 rounded-lg text-center ${cur === v ? 'bg-white shadow-sm' : ''}`}>
+        <div className={`text-sm font-bold ${cur === v ? 'text-slate-900' : 'text-slate-500'}`}>{label}</div>
+        <div className="text-[11px] text-slate-400">{sub}</div>
+    </button>
+)
+
+const PhotoPick = ({ photos, off, setOff }: { photos: { url: string }[]; off: Set<string>; setOff: (f: (s: Set<string>) => Set<string>) => void }) => (
+    <div className="grid grid-cols-4 gap-1.5">
+        {photos.map(p => {
+            const on = !off.has(p.url)
+            return <button key={p.url} type="button" onClick={() => setOff(s => { const n = new Set(s); if (n.has(p.url)) n.delete(p.url); else n.add(p.url); return n })}
+                className={`relative aspect-square rounded-lg overflow-hidden border-2 ${on ? 'border-emerald-500' : 'border-transparent opacity-35'}`}>
+                <img src={p.url} alt="" className="w-full h-full object-cover" />
+                {on && <CheckCircle2 className="absolute top-1 right-1 w-5 h-5 text-white drop-shadow" />}
+            </button>
+        })}
+    </div>
+)
+
+/** Chia sẻ qua bảng chia sẻ của điện thoại (chọn Zalo). Luôn copy chữ trước, vì Zalo hay bỏ chữ khi kèm file. */
+async function shareFiles(files: File[], text: string): Promise<'shared' | 'cancelled' | 'fallback'> {
+    try { await navigator.clipboard?.writeText(text) } catch { /* bỏ qua */ }
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
+    if (nav.share && (!files.length || nav.canShare?.({ files }))) {
+        try { await nav.share(files.length ? { files, text } : { text }); return 'shared' }
+        catch (e) { if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled' }
+    }
+    for (const f of files.slice(0, 1)) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove() }
+    return 'fallback'
+}
+
+async function urlToFile(url: string, name: string): Promise<File | null> {
+    try {
+        const r = await fetch(url)
+        if (!r.ok) return null
+        const b = await r.blob()
+        const ext = b.type.includes('png') ? 'png' : b.type.includes('webp') ? 'webp' : 'jpg'
+        return new File([b], `${name}.${ext}`, { type: b.type || 'image/jpeg' })
+    } catch { return null }
+}
+
 export const DayReport = ({ projectId, projectName, authorName, engineerId, tasks, logs, onSaved, onOpenFullDiary, onClose }: ReportProps) => {
     const today = todayLocal()
+    const [aud, setAud] = useState<Audience>('khach')
     const quick = useMemo(() => logs.filter(l => l.date?.slice(0, 10) === today && (l.entry_mode === 'photo' || l.entry_mode === 'note'))
         .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))), [logs, today])
     const existing = logs.find(l => l.date?.slice(0, 10) === today && (!l.entry_mode || l.entry_mode === 'full'))
     const lastFull = logs.find(l => !l.entry_mode || l.entry_mode === 'full')
     const rows = useMemo(() => allIssues(tasks), [tasks])
-    const newIssues = rows.filter(r => localDay(r.issue.createdAt) === today)
-    const waiting = rows.filter(r => r.issue.status === 'FIXING')
-
-    const draftSummary = useMemo(() => {
-        const groups = new Map<string, string[]>()
-        for (const q of quick) {
-            const { tags, text } = parseNoteText(q.notes)
-            const line = [text, tags.length ? `(${tags.join(', ')})` : ''].filter(Boolean).join(' ')
-            if (!line) continue
-            const k = q.work_item || ''
-            if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(line)
-        }
-        return [...groups].map(([k, arr]) => `• ${k ? k + ': ' : ''}${arr.join('; ')}`).join('\n')
-    }, [quick])
-
-    const [summary, setSummary] = useState(existing?.today_summary || draftSummary)
-    const [tomorrow, setTomorrow] = useState(existing?.tomorrow_plan || '')
-    const [main, setMain] = useState(String(existing?.main_workers ?? lastFull?.main_workers ?? ''))
-    const [sub, setSub] = useState(String(existing?.sub_workers ?? lastFull?.sub_workers ?? ''))
-    const allPhotos = useMemo(() => quick.flatMap(q => (q.photo_urls || []).map(url => {
-        const { tags, text } = parseNoteText(q.notes)
-        return { url, caption: [q.work_item, text || tags.join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
-    })), [quick])
-    const [off, setOff] = useState<Set<string>>(new Set())
-    const [busy, setBusy] = useState<'' | 'save' | 'send'>('')
+    const newIssues = newToday(rows, today)
+    const waiting = waitingCheck(rows)
+    const teams = teamsWithOpen(rows, today)
+    const [busy, setBusy] = useState('')
     const [msg, setMsg] = useState('')
     const [pend, setPend] = useState(0)
     useEffect(() => { let a = true; pendingNotes(projectId).then(l => { if (a) setPend(l.length) }); return () => { a = false } }, [projectId])
 
+    // ── 1. Khách: 2 lần/ngày, chỉ ghi nhanh không mang nhãn nội bộ
+    const [session, setSession] = useState<Session>(sessionNow())
+    const clientNotes = quick.filter(n => !isInternal(n) && inSession(n.created_at, session))
+    const clientPhotos = clientNotes.flatMap(n => n.photo_urls || []).map(url => ({ url }))
+    const [clientBody, setClientBody] = useState(() => workLines(clientNotes, { showTags: false }))
+    const [clientTouched, setClientTouched] = useState(false)
+    const pickSession = (s: Session) => {
+        setSession(s)
+        if (!clientTouched) setClientBody(workLines(quick.filter(n => !isInternal(n) && inSession(n.created_at, s)), { showTags: false }))
+    }
+    const [offC, setOffC] = useState<Set<string>>(new Set())
+    const clientChosen = clientPhotos.filter(p => !offC.has(p.url)).slice(0, 12)
+
+    const sendClient = async () => {
+        setBusy('khach'); setMsg('')
+        const text = clientText({ projectName, day: today, session, body: clientBody, author: authorName })
+        const files = (await Promise.all(clientChosen.map((p, i) => urlToFile(p.url, `${safeFileName(projectName)} ${today} ${i + 1}`)))).filter(Boolean) as File[]
+        const r = await shareFiles(files, text)
+        setBusy('')
+        if (r === 'fallback') setMsg('Máy này không gửi ảnh thẳng được. Chữ đã copy sẵn, dán vào Zalo; ảnh gửi từ thư viện.')
+        else if (r === 'shared') setMsg('Đã gửi. Nếu Zalo chỉ hiện ảnh, dán chữ (đã copy sẵn) vào khung chat.')
+    }
+
+    // ── 2. Công ty: nhật ký đầy đủ, PDF có ngày
+    const [work, setWork] = useState(existing?.today_summary || workLines(quick.filter(n => !isInternal(n)), { showTags: true }))
+    const [events, setEvents] = useState(workLines(quick.filter(isInternal), { showTags: true }))
+    const [tomorrow, setTomorrow] = useState(existing?.tomorrow_plan || '')
+    const [main, setMain] = useState(String(existing?.main_workers ?? lastFull?.main_workers ?? ''))
+    const [sub, setSub] = useState(String(existing?.sub_workers ?? lastFull?.sub_workers ?? ''))
+    const companyPhotos = useMemo(() => quick.flatMap(q => (q.photo_urls || []).map(url => {
+        const { tags, text } = parseNoteText(q.notes)
+        return { url, caption: [q.work_item, text || tags.join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
+    })), [quick])
+    const [offK, setOffK] = useState<Set<string>>(new Set())
+    const companyChosen = companyPhotos.filter(p => !offK.has(p.url))
     const running = tasks.filter(t => computeRow(t, [], [], today).running).map(t => t.name).slice(0, 6)
-    const chosen = allPhotos.filter(p => !off.has(p.url))
-    const issueLine = (r: typeof rows[number]) => `• ${defectCode(r.issue.id)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
 
-    const buildText = () => [
-        `📋 BÁO CÁO NGÀY ${fmtDay(today)} — ${projectName}`,
-        authorName ? `Người báo cáo: ${authorName}` : '',
-        (main || sub) ? `👷 Nhân công: chính ${main || 0} · phụ ${sub || 0}` : '',
-        summary.trim() ? `\n✔️ Hôm nay:\n${summary.trim()}` : '',
-        newIssues.length ? `\n⚠️ Lỗi mới (${newIssues.length}):\n${newIssues.map(issueLine).join('\n')}` : '',
-        waiting.length ? `\n🔁 Tổ báo đã sửa, chờ kiểm (${waiting.length}):\n${waiting.map(issueLine).join('\n')}` : '',
-        tomorrow.trim() ? `\n📅 Ngày mai:\n${tomorrow.trim()}` : '',
-        chosen.length ? `\n📎 ${chosen.length} ảnh trong file PDF đính kèm.` : '',
-    ].filter(Boolean).join('\n')
-
-    const save = async (): Promise<boolean> => {
+    const saveDiary = async (): Promise<boolean> => {
         const names = [...new Set(quick.flatMap(q => splitWorkItems(q.work_item)))]
         const payload = {
             project_id: projectId, date: today, entry_mode: 'full',
-            work_item: names.join('; ') || null, today_summary: summary.trim() || null, tomorrow_plan: tomorrow.trim() || null,
+            work_item: names.join('; ') || null, today_summary: work.trim() || null, tomorrow_plan: tomorrow.trim() || null,
+            notes: [events.trim() ? `Sự kiện:\n${events.trim()}` : '', newIssues.length ? `Lỗi mới: ${newIssues.map(r => defectCode(r.issue.id)).join(', ')}` : ''].filter(Boolean).join('\n') || null,
             main_workers: main ? Number(main) : null, sub_workers: sub ? Number(sub) : null,
-            photo_urls: chosen.slice(0, 6).map(p => p.url), is_issue: newIssues.length > 0,
-            notes: newIssues.length ? `Lỗi mới: ${newIssues.map(r => defectCode(r.issue.id)).join(', ')}` : null,
+            photo_urls: companyChosen.slice(0, 6).map(p => p.url), is_issue: newIssues.length > 0,
             status: 'pending', engineer_id: engineerId || null,
         }
         const { error } = existing
             ? await supabase.from('daily_logs').update(payload).eq('id', existing.id)
             : await supabase.from('daily_logs').insert(payload)
-        if (error) { setMsg('Không lưu được: ' + error.message); return false }
+        if (error) { setMsg('Không lưu được nhật ký: ' + error.message); return false }
         onSaved()
         return true
     }
 
-    const doSave = async () => { setBusy('save'); setMsg(''); const ok = await save(); setBusy(''); if (ok) onClose() }
-
-    const doSend = async () => {
-        setBusy('send'); setMsg('')
-        const ok = await save()
-        if (!ok) { setBusy(''); return }
-        const text = buildText()
-        try { await navigator.clipboard?.writeText(text) } catch { /* bỏ qua */ }
+    const sendCompany = async (share: boolean) => {
+        setBusy(share ? 'congty' : 'save'); setMsg('')
+        const ok = await saveDiary()
+        if (!ok || !share) { setBusy(''); if (ok) setMsg('Đã lưu nhật ký hôm nay.'); return }
         try {
-            const files: File[] = []
-            if (chosen.length) {
-                const extra = newIssues.map(r => ({ url: beforePhotos(r.issue)[0], caption: `${defectCode(r.issue.id)} · ${r.issue.title || 'Lỗi'} · ${r.team}` })).filter(p => !!p.url) as { url: string; caption: string }[]
-                const blob = await buildDiaryPdf({
-                    projectName, dateLabel: fmtDay(today), author: authorName,
-                    sections: [{ title: 'Hôm nay', body: summary }, { title: 'Ngày mai', body: tomorrow }],
-                    photos: [...chosen, ...extra],
-                })
-                const name = `Nhat ky ${projectName} ${today}`.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim() + '.pdf'
-                files.push(new File([blob], name, { type: 'application/pdf' }))
-            }
-            const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
-            if (nav.share && (!files.length || nav.canShare?.({ files }))) {
-                await nav.share(files.length ? { files, text, title: 'Báo cáo thi công' } : { text, title: 'Báo cáo thi công' })
-                setBusy(''); onClose(); return
-            }
-            if (files[0]) { const a = document.createElement('a'); a.href = URL.createObjectURL(files[0]); a.download = files[0].name; document.body.appendChild(a); a.click(); a.remove() }
-            setMsg('Đã lưu nhật ký. Máy tính không chia sẻ thẳng được: đã tải PDF về và copy sẵn chữ báo cáo, dán vào Zalo.')
-        } catch (e) {
-            if (!(e instanceof DOMException && e.name === 'AbortError')) setMsg('Đã lưu nhật ký, nhưng chưa chia sẻ được. Chữ báo cáo đã copy sẵn, dán vào Zalo.')
-        }
+            const defectPhotos = newIssues.map(r => ({ url: beforePhotos(r.issue)[0], caption: `${defectCode(r.issue.id)} · ${r.issue.title || 'Lỗi'} · ${r.team}${locationOf(r.issue) ? ' · ' + locationOf(r.issue) : ''}` }))
+                .filter(p => !!p.url) as { url: string; caption: string }[]
+            const blob = await buildDiaryPdf({
+                projectName, dateLabel: fmtDay(today), author: authorName,
+                sections: companySections({ work, events, workersMain: main, workersSub: sub, newIssues, waiting, tomorrow }),
+                photos: [...companyChosen, ...defectPhotos],
+            })
+            const file = new File([blob], `Nhat ky ${safeFileName(projectName)} ${today}.pdf`, { type: 'application/pdf' })
+            const text = companyShortText({ projectName, day: today, author: authorName, notes: quick.length, newIssues: newIssues.length, waiting: waiting.length, photos: companyChosen.length + defectPhotos.length })
+            const r = await shareFiles([file], text)
+            if (r === 'fallback') setMsg('Đã lưu nhật ký và tải PDF về máy. Chữ đã copy sẵn.')
+            else if (r === 'shared') setMsg('Đã lưu và gửi nhật ký.')
+        } catch (e) { setMsg('Đã lưu nhật ký, nhưng chưa tạo được PDF: ' + (e instanceof Error ? e.message : '')) }
         setBusy('')
     }
 
+    // ── 3. Đội: PDF lỗi đang mở của 1 đội
+    const sendTeam = async (team: string) => {
+        setBusy('doi:' + team); setMsg('')
+        try {
+            const items = rows.filter(r => r.team === team && r.issue.status !== 'RESOLVED')
+            const blob = await buildDefectPdf({ projectName, team, today, author: authorName, items: items.map((r, i) => ({ no: i + 1, taskName: r.task.name, issue: r.issue })) })
+            await shareOrDownloadPdf(blob, `Loi ${safeFileName(team)} ${safeFileName(projectName)} ${today}.pdf`)
+        } catch (e) { setMsg('Không tạo được PDF: ' + (e instanceof Error ? e.message : '')) }
+        setBusy('')
+    }
+
+    const pickAud = (v: Audience) => { setAud(v); setMsg('') }
+    const footer = aud === 'khach' ? (
+        <button onClick={sendClient} disabled={!!busy || (!clientBody.trim() && !clientChosen.length)} className="flex-1 py-3 rounded-xl bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">
+            {busy === 'khach' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Gửi khách: chữ + {clientChosen.length} ảnh
+        </button>
+    ) : aud === 'congty' ? (<>
+        <button onClick={() => sendCompany(false)} disabled={!!busy} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold disabled:opacity-40">{busy === 'save' ? 'Đang lưu…' : 'Chỉ lưu'}</button>
+        <button onClick={() => sendCompany(true)} disabled={!!busy} className="flex-1 py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">
+            {busy === 'congty' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Lưu & gửi PDF nhật ký
+        </button>
+    </>) : (
+        <button onClick={onClose} className="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold">Xong</button>
+    )
+
     return (
-        <Sheet onClose={onClose} title={`Gom báo cáo ${fmtDay(today)}`}
-            footer={<>
-                <button onClick={doSave} disabled={!!busy} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold disabled:opacity-40">{busy === 'save' ? 'Đang lưu…' : 'Chỉ lưu'}</button>
-                <button onClick={doSend} disabled={!!busy} className="flex-1 py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">
-                    {busy === 'send' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Lưu & gửi Zalo{chosen.length ? ` (chữ + PDF ${chosen.length} ảnh)` : ''}
-                </button>
-            </>}>
+        <Sheet tall onClose={onClose} title={`Báo cáo ${fmtDay(today)}`} footer={footer}>
+            <div className="flex gap-1 p-1 bg-slate-200/70 rounded-xl">
+                <TabBtn v="khach" cur={aud} onPick={pickAud} label="Khách" sub="2 lần/ngày" />
+                <TabBtn v="congty" cur={aud} onPick={pickAud} label="Công ty" sub="nhật ký PDF" />
+                <TabBtn v="doi" cur={aud} onPick={pickAud} label="Đội" sub={`${teams.length} đội có lỗi`} />
+            </div>
             {msg && <p className="text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">{msg}</p>}
             {pend > 0 && <p className="text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 flex gap-2"><CloudOff className="w-4 h-4 shrink-0 mt-0.5" />Còn {pend} ghi nhanh chưa gửi (mất sóng). Có sóng app tự gửi, rồi mở lại màn này.</p>}
-            {existing && <p className="text-[13px] text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Hôm nay đã có nhật ký — lưu lần này sẽ cập nhật bản đó.</p>}
-            {quick.length === 0 && <p className="text-sm text-slate-500">Hôm nay chưa có ghi nhanh nào. Vẫn gom được từ lỗi trong ngày, hoặc nói nội dung vào ô bên dưới.</p>}
 
-            <div>
-                <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Hôm nay đã làm ({quick.length} ghi nhanh)</p><VoiceButton onText={s => setSummary(t => appendSpoken(t, s))} /></div>
-                <textarea value={summary} onChange={e => setSummary(e.target.value)} rows={Math.min(8, Math.max(3, summary.split('\n').length + 1))}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-                <label className="text-[12px] font-semibold text-slate-500">Thợ chính
-                    <input inputMode="numeric" value={main} onChange={e => setMain(e.target.value.replace(/\D/g, ''))} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900 font-normal" />
-                </label>
-                <label className="text-[12px] font-semibold text-slate-500">Thợ phụ
-                    <input inputMode="numeric" value={sub} onChange={e => setSub(e.target.value.replace(/\D/g, ''))} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900 font-normal" />
-                </label>
-            </div>
-
-            {(newIssues.length > 0 || waiting.length > 0) && <div className="bg-white rounded-xl border border-slate-200 p-3 text-[13px] space-y-1">
-                {newIssues.length > 0 && <p className="font-semibold text-rose-700">Lỗi mới hôm nay: {newIssues.map(r => defectCode(r.issue.id)).join(', ')}</p>}
-                {waiting.length > 0 && <p className="font-semibold text-amber-700">Chờ kiểm: {waiting.map(r => defectCode(r.issue.id)).join(', ')}</p>}
-                <p className="text-slate-500">Tự đưa vào báo cáo, không cần gõ.</p>
-            </div>}
-
-            {allPhotos.length > 0 && <div>
-                <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Ảnh gửi kèm — chạm để bỏ ({chosen.length}/{allPhotos.length})</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                    {allPhotos.map(p => {
-                        const on = !off.has(p.url)
-                        return <button key={p.url} type="button" onClick={() => setOff(s => { const n = new Set(s); if (n.has(p.url)) n.delete(p.url); else n.add(p.url); return n })}
-                            className={`relative aspect-square rounded-lg overflow-hidden border-2 ${on ? 'border-emerald-500' : 'border-transparent opacity-35'}`}>
-                            <img src={p.url} alt="" className="w-full h-full object-cover" />
-                            {on && <CheckCircle2 className="absolute top-1 right-1 w-5 h-5 text-white drop-shadow" />}
-                        </button>
-                    })}
+            {aud === 'khach' && <>
+                <div className="flex gap-1.5">
+                    {(['sang', 'chieu', 'ca_ngay'] as Session[]).map(s => (
+                        <button key={s} type="button" onClick={() => pickSession(s)}
+                            className={`px-3 py-2 rounded-full text-sm border ${session === s ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{SESSION_LABEL[s].replace('buổi ', '').replace('trong ngày', 'cả ngày')}</button>
+                    ))}
                 </div>
-            </div>}
+                <p className="text-[12px] text-slate-500">Chỉ có việc đã làm và ảnh thi công. Lỗi, vật tư, an toàn và mã lỗi không bao giờ vào báo cáo khách.</p>
+                <div>
+                    <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Nội dung ({clientNotes.length} ghi nhanh {SESSION_LABEL[session]})</p><VoiceButton onText={s => { setClientTouched(true); setClientBody(t => appendSpoken(t, s)) }} /></div>
+                    <textarea value={clientBody} onChange={e => { setClientTouched(true); setClientBody(e.target.value) }} rows={Math.min(8, Math.max(3, clientBody.split('\n').length + 1))}
+                        placeholder="Chưa có ghi nhanh trong buổi này. Bấm Nói hoặc gõ." className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                </div>
+                {clientPhotos.length > 0 ? <div>
+                    <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Ảnh gửi khách — chạm để bỏ ({clientChosen.length}/{clientPhotos.length}, tối đa 12)</p>
+                    <PhotoPick photos={clientPhotos} off={offC} setOff={setOffC} />
+                </div> : <p className="text-sm text-slate-500">Chưa có ảnh trong buổi này.</p>}
+            </>}
 
-            <div>
-                <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Ngày mai</p><VoiceButton onText={s => setTomorrow(t => appendSpoken(t, s))} /></div>
-                {running.length > 0 && <div className="flex flex-wrap gap-1.5 mb-1.5">
-                    {running.map(n => <button key={n} type="button" onClick={() => setTomorrow(t => t.includes(n) ? t : (t.trim() ? t.trim() + '\n' : '') + `• ${n}`)}
-                        className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">+ {n}</button>)}
+            {aud === 'congty' && <>
+                {existing && <p className="text-[13px] text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Hôm nay đã có nhật ký — lưu lần này sẽ cập nhật bản đó.</p>}
+                <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[12px] font-semibold text-slate-500">Thợ chính
+                        <input inputMode="numeric" value={main} onChange={e => setMain(e.target.value.replace(/\D/g, ''))} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900 font-normal" />
+                    </label>
+                    <label className="text-[12px] font-semibold text-slate-500">Thợ phụ
+                        <input inputMode="numeric" value={sub} onChange={e => setSub(e.target.value.replace(/\D/g, ''))} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900 font-normal" />
+                    </label>
+                </div>
+                <div>
+                    <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Việc đã làm</p><VoiceButton onText={s => setWork(t => appendSpoken(t, s))} /></div>
+                    <textarea value={work} onChange={e => setWork(e.target.value)} rows={Math.min(8, Math.max(3, work.split('\n').length + 1))} className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                </div>
+                <div>
+                    <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Sự kiện: vật tư, an toàn, vệ sinh</p><VoiceButton onText={s => setEvents(t => appendSpoken(t, s))} /></div>
+                    <textarea value={events} onChange={e => setEvents(e.target.value)} rows={2} placeholder="Tự lấy từ ghi nhanh có nhãn Vật tư / An toàn" className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                </div>
+                {(newIssues.length > 0 || waiting.length > 0) && <div className="bg-white rounded-xl border border-slate-200 p-3 text-[13px] space-y-1">
+                    {newIssues.length > 0 && <p className="font-semibold text-rose-700">Lỗi mới hôm nay: {newIssues.map(r => defectCode(r.issue.id)).join(', ')}</p>}
+                    {waiting.length > 0 && <p className="font-semibold text-amber-700">Chờ kiểm: {waiting.map(r => defectCode(r.issue.id)).join(', ')}</p>}
+                    <p className="text-slate-500">Tự đưa vào PDF kèm ảnh lỗi.</p>
                 </div>}
-                <textarea value={tomorrow} onChange={e => setTomorrow(e.target.value)} rows={2} placeholder="Chạm hạng mục ở trên hoặc bấm Nói"
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
-            </div>
+                {companyPhotos.length > 0 && <div>
+                    <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Ảnh vào PDF — chạm để bỏ ({companyChosen.length}/{companyPhotos.length})</p>
+                    <PhotoPick photos={companyPhotos} off={offK} setOff={setOffK} />
+                </div>}
+                <div>
+                    <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Ngày mai</p><VoiceButton onText={s => setTomorrow(t => appendSpoken(t, s))} /></div>
+                    {running.length > 0 && <div className="flex flex-wrap gap-1.5 mb-1.5">
+                        {running.map(n => <button key={n} type="button" onClick={() => setTomorrow(t => t.includes(n) ? t : (t.trim() ? t.trim() + '\n' : '') + `• ${n}`)}
+                            className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">+ {n}</button>)}
+                    </div>}
+                    <textarea value={tomorrow} onChange={e => setTomorrow(e.target.value)} rows={2} placeholder="Chạm hạng mục ở trên hoặc bấm Nói" className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                </div>
+                {onOpenFullDiary && <button type="button" onClick={onOpenFullDiary} className="text-[13px] text-slate-500 underline">Cần thời tiết, khối lượng, checklist? Mở form nhật ký đầy đủ</button>}
+            </>}
 
-            {onOpenFullDiary && <button type="button" onClick={onOpenFullDiary} className="text-[13px] text-slate-500 underline">Cần thời tiết, khối lượng, checklist? Mở form nhật ký đầy đủ</button>}
+            {aud === 'doi' && <>
+                <p className="text-[12px] text-slate-500">Mỗi đội nhận PDF lỗi đang mở của riêng đội đó (có mã lỗi để nhắn "mã + xong"). Gửi khi cần, không bắt buộc hằng ngày.</p>
+                {teams.length === 0 && <p className="text-sm text-slate-500">Không đội nào có lỗi đang mở.</p>}
+                <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+                    {teams.map(t => (
+                        <div key={t.team} className="flex items-center gap-2 px-3 py-2.5">
+                            <div className="flex-1 min-w-0">
+                                <div className="text-sm font-semibold text-slate-900 truncate">{t.team}</div>
+                                <div className="text-[12px] text-slate-500">{t.open} lỗi mở{t.today ? <span className="text-rose-600 font-semibold"> · {t.today} mới hôm nay</span> : ''}</div>
+                            </div>
+                            <button onClick={() => sendTeam(t.team)} disabled={!!busy} className="px-3 py-2 rounded-lg bg-[#7A1216] text-white text-[13px] font-bold flex items-center gap-1 disabled:opacity-40">
+                                {busy === 'doi:' + t.team ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}Gửi PDF
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            </>}
         </Sheet>
     )
 }
