@@ -47,6 +47,16 @@ export async function patchIssue(taskId: string, issueId: string, patch: Patch):
     return error ? error.message : null
 }
 
+/** Xoá hẳn 1 lỗi (chụp nhầm, lỗi thử). Đọc danh sách mới nhất rồi bỏ đúng lỗi đó. */
+export async function removeIssue(taskId: string, issueId: string): Promise<string | null> {
+    const cur = await readIssues(taskId)
+    if (cur.error) return cur.error
+    const next = cur.issues.filter(x => x?.id !== issueId)
+    if (next.length === cur.issues.length) return null
+    const { error } = await supabase.from('construction_tasks').update({ issues: next }).eq('id', taskId)
+    return error ? error.message : null
+}
+
 // ── Hàng chờ khi mất sóng ──────────────────────────────────────────────
 
 export interface PendingIssue { id: string; projectId: string; taskId: string; taskName: string; issue: SiteIssue; blobs: Blob[]; at: number; attempts: number; error?: string }

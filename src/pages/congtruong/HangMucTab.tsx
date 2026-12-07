@@ -5,11 +5,12 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import {
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
-    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage,
+    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, distinctValues,
 } from './hangMucLogic'
 import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
-import { onQueueChange, patchIssue, pendingIssues, startIssueSync } from './issueStore'
+import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
+import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 
 /**
  * CÔNG TRƯỜNG — BẢN GỌN (chốt sau 3 vòng phản biện: giám sát, QL 20 năm, UX, kế toán, thợ cả, kỹ sư phần mềm).
@@ -59,6 +60,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [pending, setPending] = useState(0)
     const [toast, setToast] = useState('')
     const today = todayLocal()
+    const allIss = tasks.flatMap(t => asIssues(t))
+    const teamOpts = distinctValues([...allIss.map(i => i.team), ...tasks.map(t => t.subcontractor)], DEFAULT_TEAMS)
+    const floorOpts = distinctValues(allIss.map(i => i.floor), DEFAULT_FLOORS)
 
     const [reloadKey, setReloadKey] = useState(0)
     const loadExtra = useCallback(() => setReloadKey(k => k + 1), [])
@@ -195,6 +199,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <Detail
                     key={openTask.id}
                     task={openTask} projectId={projectId} canWrite={canWrite} canSeeMoney={canSeeMoney} today={today}
+                    projectName={projectName} authorName={authorName} teamOpts={teamOpts} floorOpts={floorOpts}
                     row={computeRow(openTask, logs, expenses, today)}
                     logs={logsForTask(openTask, logs)} expenses={expensesForTask(openTask, expenses)}
                     onClose={() => setOpenId(null)}
@@ -257,15 +262,18 @@ interface DetailProps {
     onRefreshTask: Props['onRefreshTask']
     onExpenseAdded: () => Promise<void> | void
     onAddIssue: () => void
+    projectName: string; authorName?: string; teamOpts: string[]; floorOpts: string[]
 }
 
-const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue }: DetailProps) => {
+const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue, projectName, authorName, teamOpts, floorOpts }: DetailProps) => {
     const issues = asIssues(task)
     const stage = stageOf(task)
     const [forecast, setForecast] = useState(forecastOf(task) || '')
     const [busy, setBusy] = useState<string | null>(null)
     const [msg, setMsg] = useState('')
     const [showExpenseForm, setShowExpenseForm] = useState(false)
+    const [editId, setEditId] = useState<string | null>(null)
+    const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '' })
 
     const setStage = async (next: Stage) => {
         setMsg('')
@@ -297,6 +305,36 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
         if (!err) await onRefreshTask(task.id)
         setBusy(null)
         if (err) setMsg('Không lưu được lỗi: ' + err)
+    }
+
+    const startEdit = (i: SiteIssue) => { setEditId(i.id); setDraft({ title: i.title || '', floor: i.floor || '', area: i.area || '', team: i.team || '' }) }
+    const saveEdit = async () => {
+        if (!editId) return
+        const t = (v: string) => v.trim() || null
+        await setIssue(editId, { title: draft.title.trim(), floor: t(draft.floor), area: t(draft.area), team: t(draft.team) } as Partial<SiteIssue>)
+        setEditId(null)
+    }
+    const deleteIssue = async (id: string) => {
+        if (!window.confirm('Xoá hẳn lỗi này? Không khôi phục được.')) return
+        setBusy('issues')
+        const err = await removeIssue(task.id, id)
+        if (!err) await onRefreshTask(task.id)
+        setBusy(null); setEditId(null)
+        setMsg(err ? 'Không xoá được: ' + err : 'Đã xoá lỗi.')
+    }
+    const sendPdf = async () => {
+        const open = issues.filter(i => i.status !== 'RESOLVED')
+        if (!open.length) return
+        setBusy('pdf'); setMsg('')
+        try {
+            const teams = [...new Set(open.map(i => i.team || ''))]
+            const label = teams.length === 1 && teams[0] ? teams[0] : task.name
+            const blob = await buildDefectPdf({ projectName, team: label, today, author: authorName,
+                items: open.map((i, k) => ({ no: k + 1, taskName: task.name, issue: i, team: teams.length > 1 ? i.team || undefined : undefined })) })
+            const res = await shareOrDownloadPdf(blob, pdfFileName(projectName, label, today))
+            if (res === 'downloaded') setMsg('Đã tải PDF về máy.')
+        } catch (e) { setMsg(e instanceof Error ? e.message : 'Không tạo được PDF.') }
+        setBusy(null)
     }
 
     const addAfterPhoto = async (id: string, file?: File) => {
@@ -355,8 +393,13 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
 
                     {/* Lỗi */}
                     <Section title={`Lỗi · ${row.open} đang mở`} icon={<AlertTriangle className="w-4 h-4" />}
-                        right={canWrite && <button onClick={onAddIssue} className="text-sm font-semibold text-[#7A1216] flex items-center gap-1"><Camera className="w-4 h-4" />Chụp lỗi</button>}>
+                        right={<div className="flex items-center gap-3">
+                            {row.open > 0 && <button onClick={sendPdf} disabled={busy === 'pdf'} className="text-sm font-semibold text-slate-700 flex items-center gap-1 disabled:opacity-50">{busy === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}Gửi PDF</button>}
+                            {canWrite && <button onClick={onAddIssue} className="text-sm font-semibold text-[#7A1216] flex items-center gap-1"><Camera className="w-4 h-4" />Chụp lỗi</button>}
+                        </div>}>
                         {issues.length === 0 && <p className="text-sm text-slate-500">Chưa có lỗi.</p>}
+                        <datalist id="dqh-floors">{floorOpts.map(v => <option key={v} value={v} />)}</datalist>
+                        <datalist id="dqh-teams">{teamOpts.map(v => <option key={v} value={v} />)}</datalist>
                         <div className="space-y-2">
                             {[...issues].sort((a, b) => Number(a.status === 'RESOLVED') - Number(b.status === 'RESOLVED')).map(i => {
                                 const overdue = i.status !== 'RESOLVED' && i.dueDate && i.dueDate < today
@@ -367,8 +410,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 <Thumb url={beforePhotos(i)[0]} label="Trước" />
                                                 <Thumb url={i.photoAfter} label="Sau" />
                                             </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-sm font-semibold text-slate-900">{i.title || 'Lỗi chưa mô tả'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
+                                            <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
+                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
                                                 {locationOf(i) && <div className="text-[12px] font-medium text-[#7A1216]">{locationOf(i)}</div>}
                                                 <div className="text-[12px] text-slate-500 mt-0.5">
                                                     {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}
@@ -376,7 +419,21 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 {isWaitingCheck(i) && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">Tổ báo đã sửa — chờ giám sát kiểm tại chỗ</div>}
                                             </div>
                                         </div>
-                                        {canWrite && <div className="flex gap-1.5 mt-2.5 items-center flex-wrap">
+                                        {editId === i.id && <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
+                                            <textarea autoFocus rows={2} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="Mô tả lỗi: VD Đế âm lệch tim vách 20mm"
+                                                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <input list="dqh-floors" value={draft.floor} onChange={e => setDraft(d => ({ ...d, floor: e.target.value }))} placeholder="Tầng" className="px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm min-w-0" />
+                                                <input value={draft.area} onChange={e => setDraft(d => ({ ...d, area: e.target.value }))} placeholder="Khu vực: phòng ngủ 1…" className="px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm min-w-0" />
+                                            </div>
+                                            <input list="dqh-teams" value={draft.team} onChange={e => setDraft(d => ({ ...d, team: e.target.value }))} placeholder="Đội chịu trách nhiệm" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />
+                                            <div className="flex gap-2">
+                                                <button onClick={saveEdit} disabled={busy === 'issues'} className="flex-1 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-bold disabled:opacity-50">Lưu</button>
+                                                <button onClick={() => setEditId(null)} className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600">Huỷ</button>
+                                                <button onClick={() => deleteIssue(i.id)} className="px-4 py-2.5 rounded-lg border border-rose-200 text-sm font-semibold text-rose-600">Xoá lỗi</button>
+                                            </div>
+                                        </div>}
+                                        {canWrite && editId !== i.id && <div className="flex gap-1.5 mt-2.5 items-center flex-wrap">
                                             {(['OPEN', 'FIXING', 'RESOLVED'] as IssueStatus[]).map(st => {
                                                 const blocked = st === 'RESOLVED' && !canResolve(i)
                                                 return <button key={st} disabled={busy === 'issues' || blocked} title={blocked ? 'Cần ảnh sau khi sửa' : undefined}
