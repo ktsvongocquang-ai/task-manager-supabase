@@ -10,6 +10,10 @@ import {
 } from './hangMucLogic'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { saveIssue } from './issueStore'
+import { VoiceButton } from './VoiceInput'
+import { appendSpoken } from './voiceText'
+
+const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở ron', 'Sai kích thước', 'Trầy xước', 'Thấm', 'Bẩn – chưa vệ sinh', 'Thiếu chi tiết']
 
 /**
  * LỖI — chụp lỗi tại công trình và lọc lỗi theo đội / hạng mục / tầng.
@@ -247,8 +251,15 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
 
                     {/* 6. Mô tả (nói bằng mic trên bàn phím) */}
                     <div>
-                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Mô tả — không bắt buộc nếu ảnh đã rõ</p>
-                        <textarea value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="Gõ hoặc bấm mic trên bàn phím để nói. VD: Gạch bộp 2 viên sát cửa"
+                        <div className="flex items-center justify-between mb-1.5">
+                            <p className="text-[12px] font-semibold text-slate-500">Mô tả — chạm chữ có sẵn hoặc bấm Nói</p>
+                            <VoiceButton onText={s => setTitle(t => appendSpoken(t, s))} />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 mb-1.5">
+                            {DEFECT_PHRASES.map(ph => <button key={ph} type="button" onClick={() => setTitle(t => appendSpoken(t, ph.toLowerCase()))}
+                                className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">{ph}</button>)}
+                        </div>
+                        <textarea value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="VD: Gạch bộp 2 viên sát cửa"
                             className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">

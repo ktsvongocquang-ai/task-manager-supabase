@@ -11,6 +11,9 @@ import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
 import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
+import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
+import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
+import { useAuthStore } from '../../store/authStore'
 
 /**
  * CÔNG TRƯỜNG — BẢN GỌN (chốt sau 3 vòng phản biện: giám sát, QL 20 năm, UX, kế toán, thợ cả, kỹ sư phần mềm).
@@ -59,6 +62,10 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [capture, setCapture] = useState<SupabaseTask | null | undefined>(undefined)
     const [pending, setPending] = useState(0)
     const [toast, setToast] = useState('')
+    const [quickOpen, setQuickOpen] = useState(false)
+    const [reportOpen, setReportOpen] = useState(false)
+    const [pendingNote, setPendingNote] = useState(0)
+    const engineerId = useAuthStore(s => s.profile?.id) || null
     const today = todayLocal()
     const allIss = tasks.flatMap(t => asIssues(t))
     const teamOpts = distinctValues([...allIss.map(i => i.team), ...tasks.map(t => t.subcontractor)], DEFAULT_TEAMS)
@@ -95,6 +102,16 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         return () => { alive = false; off(); stop() }
     }, [projectId, onRefreshTask])
 
+    // Ghi nhanh chờ gửi (mất sóng): có sóng lại tự gửi rồi tải lại nhật ký
+    useEffect(() => {
+        let alive = true
+        const count = () => { pendingNotes(projectId).then(l => { if (alive) setPendingNote(l.length) }) }
+        count()
+        const off = onNoteQueueChange(count)
+        const stop = startNoteSync(loadExtra)
+        return () => { alive = false; off(); stop() }
+    }, [projectId, loadExtra])
+
     useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t) }, [toast])
 
     const items = useMemo(() => sortRows(tasks.map(task => ({ task, row: computeRow(task, logs, expenses, today) }))), [tasks, logs, expenses, today])
@@ -107,7 +124,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const issueRows = useMemo(() => allIssues(tasks), [tasks])
     const overdue = issueRows.filter(r => r.issue.status !== 'RESOLVED' && r.issue.dueDate && r.issue.dueDate < today).length
     const waiting = issueRows.filter(r => isWaitingCheck(r.issue)).length
-    const diaryToday = logs.some(l => l.date?.slice(0, 10) === today)
+    const dayLogs = logs as DayLog[]
+    const diaryToday = dayLogs.some(l => l.date?.slice(0, 10) === today && (!l.entry_mode || l.entry_mode === 'full'))
+    const quickToday = dayLogs.filter(l => l.date?.slice(0, 10) === today && (l.entry_mode === 'photo' || l.entry_mode === 'note')).length
     const running = items.filter(x => x.row.running).slice(0, 5)
 
     // Tránh nháy chữ "chưa có hạng mục" trong lúc đang tải: chờ tối đa 4 giây rồi mới kết luận là trống.
@@ -125,19 +144,27 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     return (
         <div className="space-y-3">
             {/* ── HÔM NAY ── */}
-            {canWrite && <button onClick={() => setCapture(null)} className="w-full py-4 rounded-2xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
-                <Camera className="w-6 h-6" />Chụp lỗi
-            </button>}
+            {canWrite && <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => setQuickOpen(true)} className="py-4 rounded-2xl bg-slate-900 text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
+                    <Camera className="w-6 h-6" />Ghi nhanh
+                </button>
+                <button onClick={() => setCapture(null)} className="py-4 rounded-2xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
+                    <AlertTriangle className="w-6 h-6" />Chụp lỗi
+                </button>
+            </div>}
+            {pendingNote > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
+                <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pendingNote} ghi nhanh — có sóng app tự gửi.
+            </div>}
             {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
             </div>}
             <div className="grid grid-cols-3 gap-2">
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
-                <button onClick={onOpenDiary} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
-                    <div className="text-[11px] text-slate-500">Nhật ký hôm nay</div>
+                <button onClick={() => canWrite ? setReportOpen(true) : onOpenDiary()} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
+                    <div className="text-[11px] text-slate-500">Báo cáo hôm nay</div>
                     <div className={`text-sm font-bold flex items-center gap-1 ${diaryToday ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Viết ngay</>}
+                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Gom{quickToday ? ` · ${quickToday}` : ''}</>}
                     </div>
                 </button>
             </div>
@@ -197,6 +224,20 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <CaptureIssue projectId={projectId} tasks={tasks} fixedTask={capture}
                     onClose={() => setCapture(undefined)}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
+            )}
+
+            {quickOpen && (
+                <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId}
+                    onClose={() => setQuickOpen(false)}
+                    onSwitchToIssue={() => { setQuickOpen(false); setCapture(null) }}
+                    onSaved={status => { if (status === 'sent') loadExtra(); setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã ghi nhanh.') }} />
+            )}
+            {reportOpen && (
+                <DayReport projectId={projectId} projectName={projectName} authorName={authorName} engineerId={engineerId}
+                    tasks={tasks} logs={dayLogs}
+                    onSaved={loadExtra}
+                    onOpenFullDiary={() => { setReportOpen(false); onOpenDiary() }}
+                    onClose={() => setReportOpen(false)} />
             )}
 
             {openTask && (

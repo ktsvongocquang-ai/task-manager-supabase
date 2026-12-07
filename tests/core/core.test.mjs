@@ -217,6 +217,11 @@ test('cron: nhắc công trình chưa nộp nhật ký, cần CRON_SECRET', asyn
   assert.deepEqual(r.body.missing, ['Căn hộ Sunrise Q7']);
   const again = await call('GET', '/api/v1?__path=cron/diary-reminder', { headers: { authorization: 'Bearer s3cret' } });
   assert.equal(again.body.skipped, 'đã chạy hôm nay', 'cron chạy trùng không gửi lần 2');
+  const { missingDiaries } = await import('../../lib/core/cron.js');
+  F.tables.daily_logs = [{ id: 'q1', project_id: PR.ct, date: todayVN(), entry_mode: 'photo' }];
+  assert.deepEqual((await missingDiaries()).map(p => p.name), ['Căn hộ Sunrise Q7'], 'ảnh nhanh trong ngày chưa tính là đã nộp nhật ký');
+  F.tables.daily_logs.push({ id: 'q2', project_id: PR.ct, date: todayVN(), entry_mode: 'full' });
+  assert.deepEqual(await missingDiaries(), []);
   assert.equal((await call('GET', '/api/v1?__path=cron/diary-reminder', { headers: { authorization: 'Bearer sai' } })).status, 401);
   delete process.env.CRON_SECRET;
 });
