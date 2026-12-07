@@ -63,7 +63,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // Không cho service worker trả trang app (index.html) khi mở trực tiếp các link
         // API (vd link PDF khái toán /api/khai-toan/...pdf gửi khách) hay công cụ Khái toán.
-        navigateFallbackDenylist: [/^\/khai-toan\//, /^\/api\//]
+        navigateFallbackDenylist: [/^\/khai-toan\//, /^\/api\//, /^\/l\//]
       }
     })
   ],
