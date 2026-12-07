@@ -6,6 +6,7 @@ import type { ConstructionAcceptance, ConstructionAcceptanceItem } from '../../h
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { uploadImageToStorage } from '../../services/supabase'
 import { SignaturePad, type SignaturePadHandle } from './SignaturePad'
+import { openIssues, type TaskLike } from './hangMucLogic'
 
 interface AcceptanceTabProps {
     projectId: string
@@ -22,6 +23,8 @@ interface AcceptanceTabProps {
     onUpdateStatus: (acceptanceId: string, status: ConstructionAcceptance['status']) => Promise<boolean>
     /** Xoá hẳn 1 phiếu nghiệm thu — không phục hồi được, có xác nhận trước khi gọi. */
     onDelete: (acceptanceId: string) => Promise<{ ok: boolean; error?: string }>
+    /** Hạng mục của công trình — để gắn phiếu vào hạng mục và chặn kết luận "Đạt" khi hạng mục còn lỗi mở (Cổng 4). */
+    tasks?: TaskLike[]
 }
 
 type CritStatus = 'đạt' | 'không đạt' | null
@@ -62,7 +65,7 @@ const dataUrlToFile = (dataUrl: string, filename: string): File => {
     return new File([arr], filename, { type: mime })
 }
 
-export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceItems, canWrite, createdBy, onCreate, onSetItemResult, onUpdateStatus, onDelete }: AcceptanceTabProps) => {
+export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceItems, canWrite, createdBy, onCreate, onSetItemResult, onUpdateStatus, onDelete, tasks = [] }: AcceptanceTabProps) => {
     void onUpdateStatus
     const [showForm, setShowForm] = useState(false)
     const [form, setForm] = useState({
@@ -71,6 +74,10 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
         khacPhuc: '', thoiHan: '', nameThiCong: '', nameKhachHang: '',
     })
     const [conclusion, setConclusion] = useState<CritStatus>(null)
+    const [taskId, setTaskId] = useState('')
+    const linkedTask = tasks.find(t => t.id === taskId) || null
+    const linkedOpen = linkedTask ? openIssues(linkedTask) : []
+    const passBlocked = linkedOpen.length > 0
     const [criteria, setCriteria] = useState<CriterionDraft[]>([emptyCriterion()])
     const [uploadingKey, setUploadingKey] = useState<string | null>(null)
     const [saving, setSaving] = useState(false)
@@ -93,6 +100,7 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
             khacPhuc: '', thoiHan: '', nameThiCong: '', nameKhachHang: '',
         })
         setConclusion(null)
+        setTaskId('')
         setCriteria([emptyCriterion()])
         sigThiCongRef.current?.clear()
         sigKhachHangRef.current?.clear()
@@ -127,6 +135,7 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!form.title.trim()) return
+        if (conclusion === 'đạt' && passBlocked) { alert(`Hạng mục còn ${linkedOpen.length} lỗi mở — đóng hết lỗi ở Bảng hạng mục rồi mới kết luận Đạt.`); return }
         setSaving(true)
         try {
             let sigThiCongUrl: string | null = null
@@ -142,6 +151,7 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
             const ok = await onCreate(
                 {
                     project_id: projectId, title: form.title, created_by: createdBy, status,
+                    ...(taskId ? { task_id: taskId } : {}),
                     work_name: form.workName || null, address: form.address || null, so_phieu: form.soPhieu || null,
                     ngay_nghiem_thu: form.ngayNghiemThu || null, don_vi_thi_cong: form.donViThiCong || null,
                     giam_sat: form.giamSat || null, dai_dien_khach_hang: form.daiDienKhachHang || null,
@@ -252,6 +262,27 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
 
             {showForm && (
                 <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-4 space-y-5">
+                    {tasks.length > 0 && (
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Hạng mục nghiệm thu</label>
+                            <select value={taskId}
+                                onChange={e => {
+                                    const id = e.target.value
+                                    setTaskId(id)
+                                    const t = tasks.find(x => x.id === id)
+                                    if (t && !form.title.trim()) setForm(f => ({ ...f, title: `Nghiệm thu ${t.name}` }))
+                                    if (t && openIssues(t).length && conclusion === 'đạt') setConclusion(null)
+                                }}
+                                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-indigo-500">
+                                <option value="">Không gắn hạng mục (nghiệm thu chung)</option>
+                                {tasks.map(t => { const n = openIssues(t).length; return <option key={t.id} value={t.id}>{t.name}{n ? ` — còn ${n} lỗi` : ''}</option> })}
+                            </select>
+                            {passBlocked && (
+                                <p className="text-[12px] text-red-600 mt-1">Hạng mục còn {linkedOpen.length} lỗi mở: {linkedOpen.slice(0, 3).map(i => i.title || 'lỗi chưa mô tả').join('; ')}{linkedOpen.length > 3 ? '…' : ''}. Chưa thể kết luận Đạt.</p>
+                            )}
+                        </div>
+                    )}
+
                     <div>
                         <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Tiêu đề phiếu <span className="text-red-500">*</span></label>
                         <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="VD: Nghiệm thu phần thô tầng 2"
@@ -337,8 +368,9 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
                     <div>
                         <p className="text-xs font-bold text-[#7A1216] uppercase mb-2">III. Kết luận nghiệm thu</p>
                         <div className="flex gap-2 mb-2">
-                            <button type="button" onClick={() => setConclusion(conclusion === 'đạt' ? null : 'đạt')}
-                                className={`flex-1 py-2 rounded-lg text-xs font-bold border ${conclusion === 'đạt' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'bg-white border-slate-300 text-slate-500'}`}>
+                            <button type="button" disabled={passBlocked} title={passBlocked ? 'Hạng mục còn lỗi mở' : undefined}
+                                onClick={() => setConclusion(conclusion === 'đạt' ? null : 'đạt')}
+                                className={`flex-1 py-2 rounded-lg text-xs font-bold border disabled:opacity-40 ${conclusion === 'đạt' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'bg-white border-slate-300 text-slate-500'}`}>
                                 ✓ Đạt yêu cầu
                             </button>
                             <button type="button" onClick={() => setConclusion(conclusion === 'không đạt' ? null : 'không đạt')}
@@ -404,8 +436,8 @@ export const AcceptanceTab = ({ projectId, projectName, acceptances, acceptanceI
                             <div className="flex justify-between items-start mb-2">
                                 <div>
                                     <span className="text-sm font-bold text-slate-800 block">{acc.title}</span>
-                                    {(acc.work_name || acc.address) && (
-                                        <span className="text-[11px] text-slate-500">{[acc.work_name, acc.address].filter(Boolean).join(' · ')}</span>
+                                    {(acc.work_name || acc.address || acc.task_id) && (
+                                        <span className="text-[11px] text-slate-500">{[tasks.find(t => t.id === acc.task_id)?.name, acc.work_name, acc.address].filter(Boolean).join(' · ')}</span>
                                     )}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">

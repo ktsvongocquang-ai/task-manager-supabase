@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { addDays, subDays, format } from 'date-fns'
-import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Home, LayoutGrid, LayoutDashboard, Search, Users, CalendarDays, X, HardHat, ChevronRight, ExternalLink } from 'lucide-react'
+import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Home, LayoutGrid, LayoutDashboard, Search, Users, CalendarDays, X, HardHat, ChevronRight, ExternalLink, ListChecks } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useSiteData } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
@@ -12,6 +12,7 @@ import { EditProjectMembersModal } from './EditProjectMembersModal'
 import { DiaryTab } from './DiaryTab'
 import { AcceptanceTab } from './AcceptanceTab'
 import { RemindersTab } from './RemindersTab'
+import { HangMucTab } from './HangMucTab'
 // Hồ sơ thiết kế (bản vẽ, ghim lỗi) vẫn ở app sdqh — mở bằng liên kết ngoài.
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
 
@@ -19,7 +20,7 @@ const CAN_MANAGE_ROLES = new Set(['Admin', 'Quản lý thi công', 'Quản lý t
 // Các vai trò chỉ xem được dự án được giao (bảng construction_project_members) — Admin xem toàn bộ.
 const RESTRICTED_ROLES = new Set(['Quản lý thi công', 'Giám Sát', 'Quản lý thiết kế'])
 
-type Tab = 'progress' | 'diary' | 'acceptance' | 'reminders' | 'sitedocs'
+type Tab = 'hangmuc' | 'progress' | 'diary' | 'acceptance' | 'reminders' | 'sitedocs'
 type DiaryMode = 'full' | 'photo' | 'note'
 
 /**
@@ -37,11 +38,12 @@ export const SiteHome = () => {
         logs, dailyLogItems, loadProjectDetails, submitDailyLog, updateDailyLog, deleteDailyLog, saveDailyLogItems, deleteDailyLogItemsForLog,
         acceptances, acceptanceItems, createAcceptance, updateAcceptanceItemResult, updateAcceptanceStatus, deleteAcceptance,
         reminders, createReminder, toggleReminderStatus, updateReminder, deleteReminder,
-        replaceTimelineTasks, createTimelineTasks,
+        replaceTimelineTasks, createTimelineTasks, refreshTask,
     } = useSiteData()
 
     const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-    const [tab, setTab] = useState<Tab | null>(null)
+    // Bản gọn: vào dự án là thấy Bảng hạng mục trước (tiến độ, lỗi, công, chi phí theo từng hạng mục).
+    const [tab, setTab] = useState<Tab | null>('hangmuc')
     // undefined = vào tab Nhật ký chỉ xem danh sách (form đóng) — chỉ set thành 'full'/'photo'/'note'
     // khi bấm 1 trong các nút tạo nhanh (quick action / nút + nổi), để form tự mở ngay.
     const [diaryInitialMode, setDiaryInitialMode] = useState<DiaryMode | undefined>(undefined)
@@ -346,6 +348,7 @@ export const SiteHome = () => {
         else if (doAction === 'reminders') { setRemindersScope('project'); setTab('reminders') }
         else if (doAction === 'acceptance') setTab('acceptance')
         else if (doAction === 'progress') setTab('progress')
+        else if (doAction === 'hangmuc') setTab('hangmuc')
         const next = new URLSearchParams(searchParams); next.delete('do'); setSearchParams(next, { replace: true })
     }, [doAction, selectedProjectId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -373,6 +376,7 @@ export const SiteHome = () => {
         { key: 'photonote', label: 'Ảnh & Ghi chú', icon: Camera, action: () => setShowPhotoNoteMenu(true), color: 'bg-sky-500/15 text-sky-400' },
         { key: 'reminders', label: 'Nhắc việc', icon: Bell, action: () => { setRemindersScope('project'); setTab('reminders') }, color: 'bg-violet-500/15 text-violet-400' },
         { key: 'acceptance', label: 'Nghiệm thu', icon: ClipboardCheck, action: () => setTab('acceptance'), color: 'bg-emerald-500/15 text-emerald-400' },
+        { key: 'progress', label: 'Tiến độ', icon: LayoutDashboard, action: () => setTab('progress'), color: 'bg-amber-500/15 text-amber-500' },
     ]
 
     const avgProgress = visibleProjects.length > 0 ? Math.round(visibleProjects.reduce((s, p) => s + (p.progress || 0), 0) / visibleProjects.length) : 0
@@ -395,7 +399,7 @@ export const SiteHome = () => {
                                 setShowOverview(true)
                             } else {
                                 setSelectedProjectId(v || null)
-                                setTab(null)
+                                setTab('hangmuc')
                                 setShowOverview(false)
                             }
                         }}
@@ -421,10 +425,11 @@ export const SiteHome = () => {
                 {noAssignment && (
                     <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Bạn chưa được gán công trình nào — tạm hiện tất cả. Nhờ Admin gán (nút 👥) để chỉ thấy công trình của mình.</p>
                 )}
-                {!showOverview && selectedProjectId && (
+                {/* Bản gọn: lối tắt + Trạm GS chỉ hiện ở mục "Khác" (Trang chủ), không chiếm chỗ trên Bảng hạng mục. */}
+                {!showOverview && selectedProjectId && tab === null && (
                     <>
                         <p className="text-xs text-slate-500 mb-3">{totalRecords} bản ghi</p>
-                        <div className="grid grid-cols-5 gap-2">
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                             {quickActions.map(qa => (
                                 <button key={qa.key} onClick={qa.action}
                                     className="flex flex-col items-center gap-1.5 py-1 min-h-[64px]">
@@ -478,7 +483,7 @@ export const SiteHome = () => {
                         {overviewProjects.map(p => (
                             <button
                                 key={p.id}
-                                onClick={() => { setSelectedProjectId(p.id); setTab(null); setShowOverview(false) }}
+                                onClick={() => { setSelectedProjectId(p.id); setTab('hangmuc'); setShowOverview(false) }}
                                 className="w-full text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3.5 transition-colors"
                             >
                                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -511,6 +516,10 @@ export const SiteHome = () => {
                         hết, dùng thanh nút cố định phía dưới (Trang chủ/Nhật ký/Tiến độ/Hồ sơ thiết kế)
                         thay thế; Nghiệm thu/Nhắc việc vẫn vào được qua ô quick-action ở Trang chủ. */}
                     <div className="hidden lg:flex gap-2 border-b border-slate-200 overflow-x-auto">
+                        <button onClick={() => setTab('hangmuc')}
+                            className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'hangmuc' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+                            Hạng mục
+                        </button>
                         <button onClick={() => setTab(null)}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === null ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Trang chủ
@@ -565,6 +574,21 @@ export const SiteHome = () => {
                                     </button>
                                 ))}
                             </div>
+                        </div>
+                    )}
+
+                    {tab === 'hangmuc' && (
+                        <div className="mt-3">
+                            <HangMucTab
+                                projectId={selectedProjectId}
+                                projectName={selectedProject?.name}
+                                authorName={profile?.full_name}
+                                tasks={tasks}
+                                canWrite={!!profile}
+                                canSeeMoney={canManage}
+                                onRefreshTask={refreshTask}
+                                onOpenDiary={() => { setDiaryInitialMode('full'); setTab('diary'); setDiaryFormKey(k => k + 1) }}
+                            />
                         </div>
                     )}
 
@@ -659,6 +683,7 @@ export const SiteHome = () => {
                             onSetItemResult={updateAcceptanceItemResult}
                             onUpdateStatus={updateAcceptanceStatus}
                             onDelete={deleteAcceptance}
+                            tasks={tasks}
                         />
                     )}
                     {tab === 'reminders' && (
@@ -883,9 +908,9 @@ export const SiteHome = () => {
             {(
                 <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[61] bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pb-[max(env(safe-area-inset-bottom,0px),8px)] pt-2 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
                     <div className="flex items-center justify-between max-w-md mx-auto">
-                        <button onClick={() => setTab(null)} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === null ? 'text-[#7A1216]' : 'text-slate-500'}`}>
-                            <Home size={20} />
-                            <span className="text-[11px] font-medium">Trang chủ</span>
+                        <button onClick={() => setTab('hangmuc')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'hangmuc' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+                            <ListChecks size={20} />
+                            <span className="text-[11px] font-medium">Hạng mục</span>
                         </button>
                         <button onClick={openDiaryList} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'diary' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
                             <FileText size={20} />
@@ -895,13 +920,13 @@ export const SiteHome = () => {
                             className="w-12 h-12 -mt-4 rounded-full bg-[#7A1216] flex items-center justify-center shadow-lg shadow-black/30 active:scale-90 transition-transform">
                             <Plus size={22} className="text-white" />
                         </button>
-                        <button onClick={() => setTab('progress')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'progress' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
-                            <LayoutDashboard size={20} />
-                            <span className="text-[11px] font-medium">Tiến độ</span>
+                        <button onClick={() => setTab('acceptance')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'acceptance' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+                            <ClipboardCheck size={20} />
+                            <span className="text-[11px] font-medium">Nghiệm thu</span>
                         </button>
-                        <button onClick={() => navigate('/construction?tab=STATION')} className="flex flex-col items-center gap-0.5 px-3 py-1 text-slate-500">
-                            <HardHat size={20} />
-                            <span className="text-[11px] font-medium">Trạm GS</span>
+                        <button onClick={() => setTab(null)} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === null ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+                            <Home size={20} />
+                            <span className="text-[11px] font-medium">Khác</span>
                         </button>
                     </div>
                 </div>

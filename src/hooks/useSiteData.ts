@@ -72,6 +72,8 @@ export interface ConstructionAcceptance {
   giam_sat?: string | null; dai_dien_khach_hang?: string | null;
   khac_phuc?: string | null; thoi_han?: string | null;
   sig_thi_cong_url?: string | null; sig_khach_hang_url?: string | null;
+  /** Hạng mục được nghiệm thu (migration 20261208_hang_muc_gon.sql) — null = nghiệm thu chung. */
+  task_id?: string | null;
   name_thi_cong?: string | null; name_khach_hang?: string | null;
 }
 
@@ -324,6 +326,12 @@ export const useSiteData = () => {
     return !error;
   };
 
+  /** Tải lại đúng 1 hạng mục từ DB (sau khi ghi lỗi / đổi trạng thái theo kiểu đọc-gộp-ghi). */
+  const refreshTask = useCallback(async (taskId: string) => {
+    const { data } = await supabase.from('construction_tasks').select('*').eq('id', taskId).single();
+    if (data) setTasks(prev => prev.map(t => t.id === taskId ? (data as SupabaseTask) : t));
+  }, []);
+
   const updateTaskProgress = async (taskId: string, progress: number, spent?: number) => {
     const updates: any = { progress };
     if (spent !== undefined) updates.spent = spent;
@@ -472,7 +480,12 @@ export const useSiteData = () => {
     acceptance: Partial<ConstructionAcceptance> & { project_id: string; title: string },
     items: { criterion_name: string; result?: string | null; photo_urls?: string[]; note?: string }[]
   ): Promise<boolean> => {
-    const { data, error } = await supabase.from('construction_acceptances').insert([acceptance]).select().single();
+    let { data, error } = await supabase.from('construction_acceptances').insert([acceptance]).select().single();
+    // DB chưa chạy migration hạng mục (chưa có cột task_id) → lưu phiếu không kèm liên kết hạng mục
+    if (error && 'task_id' in acceptance && /task_id/.test(error.message || '')) {
+      const { task_id: _omit, ...rest } = acceptance; void _omit;
+      ({ data, error } = await supabase.from('construction_acceptances').insert([rest]).select().single());
+    }
     if (error || !data) { console.error('Create acceptance error:', error); return false; }
     setAcceptances(prev => [data as ConstructionAcceptance, ...prev]);
 
@@ -798,7 +811,7 @@ export const useSiteData = () => {
     loadProjects, createProject, updateProject,
     // Tasks
     loadProjectDetails, createTimelineTasks, replaceTimelineTasks, updateTaskStatusChecklist,
-    updateTaskProgress, updateTaskDates, deleteTask,
+    updateTaskProgress, updateTaskDates, deleteTask, refreshTask,
     // Projects
     deleteProject,
     // Daily Logs

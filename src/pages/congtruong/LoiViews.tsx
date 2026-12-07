@@ -1,0 +1,400 @@
+import { useMemo, useState } from 'react'
+import { Camera, FileDown, ImagePlus, Loader2, Search, X } from 'lucide-react'
+import type { SupabaseTask } from '../../hooks/useSiteData'
+import { compressImageToBlob } from '../../utils/imageCompress'
+import {
+    CAUSES, DEFAULT_FLOORS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
+    locationOf, teamSummary, todayLocal,
+    type IssueCause, type IssueFilter, type SiteIssue,
+} from './hangMucLogic'
+import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
+import { saveIssue } from './issueStore'
+
+/**
+ * LỖI — chụp lỗi tại công trình và lọc lỗi theo đội / hạng mục / tầng.
+ * Luồng chụp: Ảnh → Tầng → Khu vực → Đội → Hạng mục → (mô tả) → Lưu.
+ * App nhớ tầng/khu vực/đội lần trước, nên đi tiếp trong cùng khu chỉ cần chụp + Lưu.
+ */
+
+const MAX_PHOTOS = 3
+
+const lastKey = (projectId: string) => `dqh.loi.last.${projectId}`
+type Last = { floor?: string; area?: string; team?: string }
+const readLast = (projectId: string): Last => { try { return JSON.parse(localStorage.getItem(lastKey(projectId)) || '{}') } catch { return {} } }
+const writeLast = (projectId: string, v: Last) => { try { localStorage.setItem(lastKey(projectId), JSON.stringify(v)) } catch { /* bỏ qua */ } }
+
+const addDays = (s: string, n: number) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return todayLocal(d) }
+
+const useIssueOptions = (tasks: SupabaseTask[]) => useMemo(() => {
+    const rows = allIssues(tasks)
+    return {
+        floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
+        areas: distinctValues(rows.map(r => r.issue.area)),
+        teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
+    }
+}, [tasks])
+
+const Chips = ({ values, value, onPick, max = 10 }: { values: string[]; value: string; onPick: (v: string) => void; max?: number }) => (
+    <div className="flex flex-wrap gap-1.5">
+        {values.slice(0, max).map(v => (
+            <button key={v} type="button" onClick={() => onPick(fold(v) === fold(value) ? '' : v)}
+                className={`px-3 py-2 rounded-full text-sm border ${fold(v) === fold(value) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{v}</button>
+        ))}
+    </div>
+)
+
+interface CaptureProps {
+    projectId: string
+    tasks: SupabaseTask[]
+    /** Mở từ chi tiết 1 hạng mục → hạng mục đã biết, không hỏi lại. */
+    fixedTask?: SupabaseTask | null
+    /** Gọi sau mỗi lần lưu: 'sent' = đã lên hệ thống, 'queued' = mất sóng, đang chờ gửi. */
+    onSaved: (taskId: string, status: 'sent' | 'queued') => void
+    onClose: () => void
+}
+
+type LocalPhoto = { blob: Blob; url: string }
+
+export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: CaptureProps) => {
+    const today = todayLocal()
+    const opts = useIssueOptions(tasks)
+    const last = useMemo(() => readLast(projectId), [projectId])
+    const [photos, setPhotos] = useState<LocalPhoto[]>([])
+    const [busyPhoto, setBusyPhoto] = useState(false)
+    const [floor, setFloor] = useState(last.floor || '')
+    const [area, setArea] = useState(last.area || '')
+    const [team, setTeam] = useState(fixedTask?.subcontractor || last.team || '')
+    const [taskId, setTaskId] = useState(fixedTask?.id || '')
+    const [taskQ, setTaskQ] = useState('')
+    const [title, setTitle] = useState('')
+    const [severity, setSeverity] = useState<'LOW' | 'HIGH'>('LOW')
+    const [due, setDue] = useState(addDays(today, DUE_DAYS.LOW))
+    const [dueTouched, setDueTouched] = useState(false)
+    const [cause, setCause] = useState<IssueCause | ''>('')
+    const [saving, setSaving] = useState(false)
+    const [err, setErr] = useState('')
+    const [savedCount, setSavedCount] = useState(0)
+    const [note, setNote] = useState('')
+
+    // Ảnh chỉ nén và giữ trên máy — tải lên lúc Lưu (mất sóng thì vào hàng chờ), không bắt chờ mạng lúc chụp.
+    const pick = async (files: FileList | null) => {
+        const list = Array.from(files || []).slice(0, MAX_PHOTOS - photos.length)
+        if (!list.length) return
+        setBusyPhoto(true); setErr('')
+        for (const f of list) {
+            try { const blob = await compressImageToBlob(f, 1600, 0.82); setPhotos(p => [...p, { blob, url: URL.createObjectURL(blob) }]) }
+            catch { setErr('Không đọc được ảnh, chụp lại giúp.') }
+        }
+        setBusyPhoto(false)
+    }
+    const removePhoto = (url: string) => { URL.revokeObjectURL(url); setPhotos(p => p.filter(x => x.url !== url)) }
+
+    const runningOfTeam = (t: string) => tasks.filter(x => !!t && fold(x.subcontractor) === fold(t) && computeRow(x, [], [], today).running)
+    const chooseTeam = (t: string) => {
+        setTeam(t)
+        if (fixedTask) return
+        const mine = runningOfTeam(t)
+        // Đội chỉ có đúng 1 việc đang chạy → tự chọn hạng mục, đỡ 1 chạm
+        if (mine.length === 1) setTaskId(mine[0].id)
+        else if (taskId && !tasks.some(x => x.id === taskId && fold(x.subcontractor) === fold(t))) setTaskId('')
+    }
+    const chooseSeverity = (v: 'LOW' | 'HIGH') => { setSeverity(v); if (!dueTouched) setDue(addDays(today, DUE_DAYS[v])) }
+
+    // Hạng mục gợi ý: của đội vừa chọn trước, rồi các hạng mục đang làm
+    const taskChoices = (() => {
+        const q = fold(taskQ)
+        const scored = tasks.map(t => {
+            const r = computeRow(t, [], [], today)
+            const sameTeam = !!team && fold(t.subcontractor) === fold(team)
+            return { t, score: (sameTeam ? 2 : 0) + (r.running ? 1 : 0) - (r.done ? 1 : 0) }
+        })
+        return scored.filter(x => !q || fold(x.t.name).includes(q) || fold(x.t.subcontractor).includes(q))
+            .sort((a, b) => b.score - a.score).slice(0, q ? 20 : 8).map(x => x.t)
+    })()
+    const task = tasks.find(t => t.id === taskId) || null
+
+    const save = async (keepGoing: boolean) => {
+        if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); return }
+        if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
+        if (!photos.length && !title.trim()) { setErr('Chụp ít nhất 1 ảnh hoặc ghi mô tả.'); return }
+        setSaving(true); setErr(''); setNote('')
+        const issue: SiteIssue = {
+            id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title: title.trim(), status: 'OPEN', severity, createdAt: new Date().toISOString(),
+            dueDate: due || null, team: team.trim(), cause: cause || null,
+            floor: floor.trim() || null, area: area.trim() || null,
+        }
+        const res = await saveIssue({ projectId, taskId: task.id, taskName: task.name, issue, blobs: photos.map(p => p.blob) })
+        setSaving(false)
+        if (res.status === 'error') { setErr('Không lưu được: ' + res.error); return }
+        writeLast(projectId, { floor, area, team })
+        onSaved(task.id, res.status)
+        if (!keepGoing) { onClose(); return }
+        // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả
+        photos.forEach(p => URL.revokeObjectURL(p.url))
+        setPhotos([]); setTitle(''); setCause(''); setSavedCount(n => n + 1)
+        setNote(res.status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : 'Đã lưu. Chụp lỗi tiếp theo.')
+    }
+
+    const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); onClose() }
+
+    return (
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
+            <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
+                <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2">
+                    <div className="flex-1 font-bold text-slate-900">Chụp lỗi{fixedTask ? ` · ${fixedTask.name}` : ''}{savedCount ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {savedCount}</span> : null}</div>
+                    <button onClick={close} className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                </div>
+
+                <div className="p-4 space-y-4">
+                    {note && <p className="text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">{note}</p>}
+                    {/* 1. Ảnh */}
+                    <div className="flex gap-2">
+                        {photos.map((p, i) => (
+                            <div key={p.url} className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200">
+                                <img src={p.url} alt={`Ảnh lỗi ${i + 1}`} className="w-full h-full object-cover" />
+                                <button onClick={() => removePhoto(p.url)} className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-4 h-4" /></button>
+                            </div>
+                        ))}
+                        {photos.length < MAX_PHOTOS && <>
+                            <label className="w-24 h-24 rounded-xl border-2 border-dashed border-[#7A1216]/40 bg-white flex flex-col items-center justify-center text-[12px] text-[#7A1216] font-semibold cursor-pointer">
+                                {busyPhoto ? <Loader2 className="w-6 h-6 animate-spin" /> : <><Camera className="w-6 h-6 mb-1" />Chụp</>}
+                                <input type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
+                            </label>
+                            {photos.length === 0 && <label className="w-24 h-24 rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-[12px] text-slate-500 cursor-pointer">
+                                <ImagePlus className="w-6 h-6 mb-1" />Thư viện
+                                <input type="file" accept="image/*" multiple hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
+                            </label>}
+                        </>}
+                    </div>
+
+                    {/* 2. Đội (bắt buộc) */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Đội chịu trách nhiệm <span className="text-rose-600">*</span></p>
+                        <Chips values={opts.teams} value={team} onPick={chooseTeam} max={14} />
+                        <input value={team} onChange={e => chooseTeam(e.target.value)} placeholder="Hoặc gõ tên đội / NCC"
+                            className="mt-1.5 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                    </div>
+
+                    {/* 3. Vị trí: tầng + khu vực (nhớ lần trước) */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Tầng</p>
+                        <Chips values={opts.floors} value={floor} onPick={setFloor} />
+                    </div>
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Khu vực</p>
+                        <input value={area} onChange={e => setArea(e.target.value)} placeholder="VD: WC master, sảnh, cầu thang bậc 3…" list="dqh-areas"
+                            className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                        <datalist id="dqh-areas">{opts.areas.map(a => <option key={a} value={a} />)}</datalist>
+                        {opts.areas.length > 0 && <div className="mt-1.5"><Chips values={opts.areas} value={area} onPick={setArea} max={6} /></div>}
+                    </div>
+
+                    {/* 4. Hạng mục (tự chọn nếu đội chỉ có 1 việc đang chạy) */}
+                    {!fixedTask && (
+                        <div>
+                            <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Hạng mục <span className="text-rose-600">*</span> {task && <span className="text-slate-900">· {task.name}</span>}</p>
+                            {!task ? (
+                                <>
+                                    <div className="relative mb-1.5">
+                                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                        <input value={taskQ} onChange={e => setTaskQ(e.target.value)} placeholder="Tìm hạng mục…"
+                                            className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                                    </div>
+                                    <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+                                        {taskChoices.map(t => <button key={t.id} type="button" onClick={() => setTaskId(t.id)} className="w-full text-left px-3 py-2.5 flex items-center gap-2">
+                                            <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{t.name}</span>
+                                            {t.subcontractor && <span className="text-[11px] text-slate-400 truncate max-w-[40%]">{t.subcontractor}</span>}
+                                        </button>)}
+                                        {taskChoices.length === 0 && <p className="px-3 py-2.5 text-sm text-slate-500">Không tìm thấy.</p>}
+                                    </div>
+                                </>
+                            ) : <button type="button" onClick={() => setTaskId('')} className="text-[13px] text-[#7A1216] font-semibold">Đổi hạng mục</button>}
+                        </div>
+                    )}
+
+                    {/* 5. Mức độ → hạn sửa */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Mức độ</p>
+                        <div className="grid grid-cols-2 gap-2">
+                            {([['LOW', `Nhẹ · sửa trong ${DUE_DAYS.LOW} ngày`], ['HIGH', `Nặng · làm lại, ${DUE_DAYS.HIGH} ngày`]] as const).map(([v, label]) => (
+                                <button key={v} type="button" onClick={() => chooseSeverity(v)}
+                                    className={`py-2.5 rounded-xl text-sm font-semibold border ${severity === v ? (v === 'HIGH' ? 'bg-rose-600 border-rose-600 text-white' : 'bg-slate-900 border-slate-900 text-white') : 'bg-white border-slate-200 text-slate-600'}`}>{label}</button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* 6. Mô tả (nói bằng mic trên bàn phím) */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Mô tả — không bắt buộc nếu ảnh đã rõ</p>
+                        <textarea value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="Gõ hoặc bấm mic trên bàn phím để nói. VD: Gạch bộp 2 viên sát cửa"
+                            className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[12px] font-semibold text-slate-500">Hạn sửa
+                            <input type="date" value={due} onChange={e => { setDue(e.target.value); setDueTouched(true) }} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white text-slate-900 font-normal" />
+                        </label>
+                        <label className="text-[12px] font-semibold text-slate-500">Nguyên nhân
+                            <select value={cause} onChange={e => setCause(e.target.value as IssueCause | '')} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white text-slate-900 font-normal">
+                                <option value="">Chưa rõ</option>
+                                {CAUSES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                            </select>
+                        </label>
+                    </div>
+
+                    {err && <p className="text-sm text-rose-600">{err}</p>}
+                </div>
+
+                <div className="sticky bottom-0 bg-white border-t border-slate-200 p-3 flex gap-2">
+                    <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-[#7A1216] text-[#7A1216] text-sm font-bold disabled:opacity-40">
+                        Lưu & chụp tiếp
+                    </button>
+                    <button onClick={() => save(false)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold disabled:opacity-40">
+                        {saving ? 'Đang lưu…' : 'Lưu'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+interface ListProps {
+    tasks: SupabaseTask[]
+    projectName: string
+    authorName?: string
+    onOpenTask: (taskId: string) => void
+    initialFilter?: IssueFilter
+}
+
+/** Danh sách lỗi có bộ lọc đội / hạng mục / tầng / trạng thái; xuất PDF đúng bộ lọc đang chọn. */
+export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, initialFilter }: ListProps) => {
+    const today = todayLocal()
+    const [f, setF] = useState<IssueFilter>({ status: 'open', ...initialFilter, today })
+    const [showTeams, setShowTeams] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [msg, setMsg] = useState('')
+    const opts = useIssueOptions(tasks)
+    const rows = useMemo(() => allIssues(tasks), [tasks])
+    const shown = useMemo(() => filterIssues(rows, f), [rows, f])
+    const teamCounts = useMemo(() => {
+        const m = new Map<string, number>()
+        filterIssues(rows, { ...f, team: undefined }).forEach(r => m.set(r.team, (m.get(r.team) || 0) + 1))
+        return [...m.entries()].sort((a, b) => b[1] - a[1])
+    }, [rows, f])
+    const taskOpts = useMemo(() => tasks.filter(t => rows.some(r => r.task.id === t.id)), [tasks, rows])
+    const floorsUsed = opts.floors.filter(fl => rows.some(r => fold(r.issue.floor) === fold(fl)))
+    const summary = useMemo(() => teamSummary(rows, today), [rows, today])
+
+    const exportPdf = async () => {
+        if (!shown.length) return
+        setBusy(true); setMsg('')
+        try {
+            const label = f.team || (f.taskId ? tasks.find(t => t.id === f.taskId)?.name : '') || 'Tất cả các đội'
+            const blob = await buildDefectPdf({
+                projectName, team: label, today, author: authorName,
+                items: shown.map((r, i) => ({ no: i + 1, taskName: r.task.name, issue: r.issue, team: f.team ? undefined : r.team })),
+            })
+            const res = await shareOrDownloadPdf(blob, pdfFileName(projectName, label, today))
+            setMsg(res === 'downloaded' ? 'Đã tải PDF về máy.' : '')
+        } catch (e) {
+            setMsg(e instanceof Error ? e.message : 'Không tạo được PDF.')
+        } finally { setBusy(false) }
+    }
+
+    const sel = 'px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white text-slate-800 min-w-0'
+    return (
+        <div className="space-y-3">
+            {/* Tổng hợp theo đội — xem trước khi duyệt thanh toán khoán */}
+            {summary.length > 0 && (
+                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <button onClick={() => setShowTeams(v => !v)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-bold text-slate-800">
+                        Tổng hợp theo đội <span className="text-[12px] font-normal text-slate-500">{showTeams ? 'Thu gọn' : `${summary.length} đội · xem`}</span>
+                    </button>
+                    {showTeams && (
+                        <table className="w-full text-[13px] tabular-nums">
+                            <thead><tr className="text-slate-500 text-[11px] border-t border-slate-100">
+                                <th className="text-left font-semibold px-3 py-1.5">Đội</th><th className="text-right font-semibold px-2">Mở</th>
+                                <th className="text-right font-semibold px-2">Quá hạn</th><th className="text-right font-semibold px-2">Chờ kiểm</th><th className="text-right font-semibold px-3">Đã sửa</th>
+                            </tr></thead>
+                            <tbody>{summary.map(t => (
+                                <tr key={t.team} onClick={() => setF({ ...f, team: t.team, status: 'open' })} className="border-t border-slate-100 cursor-pointer active:bg-slate-50">
+                                    <td className="px-3 py-2 text-slate-800 font-medium">{t.team}</td>
+                                    <td className="text-right px-2">{t.open}</td>
+                                    <td className={`text-right px-2 ${t.overdue ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>{t.overdue}</td>
+                                    <td className={`text-right px-2 ${t.waiting ? 'text-amber-600 font-semibold' : 'text-slate-400'}`}>{t.waiting}</td>
+                                    <td className="text-right px-3 text-slate-500">{t.resolved}</td>
+                                </tr>
+                            ))}</tbody>
+                        </table>
+                    )}
+                </div>
+            )}
+
+            {/* Lọc theo đội: bấm 1 đội là thấy đúng lỗi của đội đó */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+                <button onClick={() => setF({ ...f, team: undefined })}
+                    className={`shrink-0 px-3 py-2 rounded-full text-sm border ${!f.team ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>
+                    Tất cả đội <span className="opacity-60">{teamCounts.reduce((s, x) => s + x[1], 0)}</span>
+                </button>
+                {teamCounts.map(([t, n]) => (
+                    <button key={t} onClick={() => setF({ ...f, team: f.team === t ? undefined : t })}
+                        className={`shrink-0 px-3 py-2 rounded-full text-sm border ${f.team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'} ${t === NO_TEAM ? 'italic' : ''}`}>
+                        {t} <span className="opacity-60">{n}</span>
+                    </button>
+                ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+                <select value={f.taskId || ''} onChange={e => setF({ ...f, taskId: e.target.value || undefined })} className={sel}>
+                    <option value="">Mọi hạng mục</option>
+                    {taskOpts.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+                <select value={f.floor || ''} onChange={e => setF({ ...f, floor: e.target.value || undefined })} className={sel}>
+                    <option value="">Mọi tầng</option>
+                    {floorsUsed.map(fl => <option key={fl} value={fl}>{fl}</option>)}
+                </select>
+                <select value={f.status || 'open'} onChange={e => setF({ ...f, status: e.target.value as IssueFilter['status'] })} className={sel}>
+                    <option value="open">Chưa sửa xong</option>
+                    <option value="overdue">Quá hạn</option>
+                    <option value="waiting">Chờ kiểm</option>
+                    <option value="resolved">Đã sửa</option>
+                    <option value="all">Tất cả</option>
+                </select>
+            </div>
+
+            <button onClick={exportPdf} disabled={busy || !shown.length}
+                className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-900 text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+                {busy ? 'Đang tạo PDF…' : `Gửi PDF ${shown.length} lỗi${f.team ? ` cho ${f.team}` : ''}`}
+            </button>
+            {msg && <p className="text-sm text-slate-600">{msg}</p>}
+
+            {shown.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+                    {rows.length ? 'Không có lỗi khớp bộ lọc.' : 'Chưa có lỗi nào. Bấm "Chụp lỗi" để ghi lỗi đầu tiên.'}
+                </div>
+            ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {shown.map(({ task, issue, team }) => {
+                        const photo = beforePhotos(issue)[0]
+                        const overdue = issue.status !== 'RESOLVED' && issue.dueDate && issue.dueDate < today
+                        return (
+                            <button key={issue.id} onClick={() => onOpenTask(task.id)} className="text-left bg-white rounded-xl border border-slate-200 overflow-hidden">
+                                <div className="relative aspect-[4/3] bg-slate-100">
+                                    {photo && <img src={photo} alt="" loading="lazy" className="w-full h-full object-cover" />}
+                                    <span className={`absolute top-1.5 left-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full text-white ${issue.status === 'RESOLVED' ? 'bg-emerald-600' : issue.status === 'FIXING' ? 'bg-amber-500' : 'bg-rose-600'}`}>
+                                        {issue.status === 'RESOLVED' ? 'Đã sửa' : isWaitingCheck(issue) ? 'Chờ kiểm' : issue.status === 'FIXING' ? 'Đang sửa' : 'Chưa sửa'}
+                                    </span>
+                                    {overdue && <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white">Quá hạn</span>}
+                                </div>
+                                <div className="p-2">
+                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2">{issue.title || task.name}</div>
+                                    {locationOf(issue) && <div className="text-[12px] text-[#7A1216] font-medium truncate">{locationOf(issue)}</div>}
+                                    <div className="text-[11px] text-slate-500 truncate">{team} · {task.name}</div>
+                                </div>
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
+        </div>
+    )
+}

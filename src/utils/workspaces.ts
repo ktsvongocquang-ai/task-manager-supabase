@@ -65,11 +65,11 @@ export function bottomTabs(ws: WorkspaceId, role?: string | null): NavItem[] {
     const r = (role || '').trim()
     const account: NavItem = { label: 'Tài khoản', to: r === 'Admin' ? '/users' : '/profile', icon: User }
     if (ws === 'construction') {
+        // Bản gọn thi công: giám sát chỉ cần Công trường (Hạng mục · Nhật ký · Nghiệm thu) + Trạm GS.
         if (r === 'Giám Sát') return [
             { label: 'Công trường', to: SITE, icon: Building2 },
             { label: 'Trạm GS', to: STATION, icon: HardHat },
-            { label: 'Việc', to: ct('KANBAN'), icon: KanbanSquare },
-            { label: 'Tiến độ', to: ct('AI_GANTT'), icon: TrendingUp },
+            account,
         ]
         return [
             { label: 'Tổng quan', to: ct('DASHBOARD'), icon: LayoutDashboard },
@@ -116,7 +116,10 @@ export function quickActions(ws: WorkspaceId, role?: string | null): QuickAction
             { label: 'Báo thiếu vật tư', to: ct('STATION', '&do=materials'), icon: Package, tone: 'text-orange-700 bg-orange-50' },
             { label: 'Giao việc cho tổ', to: ct('STATION', '&do=task'), icon: PlusCircle, hint: 'GS-04', tone: 'text-indigo-700 bg-indigo-50' },
         ]
-        if (r === 'Giám Sát') return site
+        if (r === 'Giám Sát') return [
+            { label: 'Hạng mục & lỗi', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Tiến độ, lỗi, công, chi phí', tone: 'text-slate-800 bg-slate-100' },
+            site[0], site[1], site[4], site[3],
+        ]
         const mgr: QuickAction[] = [
             { label: 'Danh sách công trình', to: ct('PROJECTS_LIST'), icon: Building2, tone: 'text-slate-700 bg-slate-100' },
         ]

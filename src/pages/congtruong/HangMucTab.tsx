@@ -1,0 +1,512 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Plus, Receipt, Users, X } from 'lucide-react'
+import { supabase } from '../../services/supabase'
+import type { SupabaseTask } from '../../hooks/useSiteData'
+import {
+    CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
+    forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
+    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage,
+} from './hangMucLogic'
+import { CaptureIssue, IssueListView } from './LoiViews'
+import { uploadIssuePhoto } from './loiUpload'
+import { onQueueChange, patchIssue, pendingIssues, startIssueSync } from './issueStore'
+
+/**
+ * CÔNG TRƯỜNG — BẢN GỌN (chốt sau 3 vòng phản biện: giám sát, QL 20 năm, UX, kế toán, thợ cả, kỹ sư phần mềm).
+ * Trên cùng là "Hôm nay": Chụp lỗi · lỗi quá hạn · lỗi chờ kiểm · nhật ký hôm nay · việc đang chạy.
+ * Dưới: Hạng mục (3 trạng thái + ngày dự kiến xong) và Lỗi (lọc đội/hạng mục/tầng, PDF theo bộ lọc).
+ * Công và chi phí chỉ hiện cho quản lý (canSeeMoney) — giám sát không nhập tiền.
+ */
+
+interface Props {
+    projectId: string
+    projectName?: string
+    authorName?: string
+    tasks: SupabaseTask[]
+    canWrite: boolean
+    /** Quản lý / giám đốc: thấy công, chi phí, khoán. Giám sát: không. */
+    canSeeMoney: boolean
+    /** Tải lại 1 hạng mục sau khi ghi (đọc-gộp-ghi nên không giữ bản cũ trên máy). */
+    onRefreshTask: (taskId: string) => Promise<void> | void
+    /** Mở form viết nhật ký mới. */
+    onOpenDiary: () => void
+}
+
+type Filter = 'issue' | 'running' | 'all'
+type Expense = ExpenseLike & { supplier_name?: string | null; receipt_photos?: string[] }
+
+const STATUS_LABEL: Record<IssueStatus, string> = { OPEN: 'Mới', FIXING: 'Đang sửa', RESOLVED: 'Đã sửa' }
+const STAGE_LABEL: Record<Stage, string> = { todo: 'Chưa làm', doing: 'Đang làm', done: 'Xong' }
+const uploadPhoto = uploadIssuePhoto
+
+/** Ghi vài cột của hạng mục (trạng thái, %, tags) — KHÔNG ghi lại mảng lỗi, tránh xoá lỗi người khác vừa thêm. */
+async function updateTaskFields(taskId: string, fields: Partial<Pick<SupabaseTask, 'status' | 'progress' | 'tags'>>) {
+    const { error } = await supabase.from('construction_tasks').update(fields).eq('id', taskId)
+    return error ? error.message : null
+}
+
+export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, canWrite, canSeeMoney, onRefreshTask, onOpenDiary }: Props) => {
+    const [logs, setLogs] = useState<LogLike[]>([])
+    const [expenses, setExpenses] = useState<Expense[]>([])
+    const [loading, setLoading] = useState(true)
+    const [filter, setFilter] = useState<Filter>('issue')
+    const [openId, setOpenId] = useState<string | null>(null)
+    const [view, setView] = useState<'hangmuc' | 'loi'>('hangmuc')
+    const [loiFilter, setLoiFilter] = useState<IssueFilter | undefined>(undefined)
+    const [loiKey, setLoiKey] = useState(0)
+    /** undefined = đóng, null = chọn hạng mục trong form, task = chụp cho đúng hạng mục đó */
+    const [capture, setCapture] = useState<SupabaseTask | null | undefined>(undefined)
+    const [pending, setPending] = useState(0)
+    const [toast, setToast] = useState('')
+    const today = todayLocal()
+
+    const [reloadKey, setReloadKey] = useState(0)
+    const loadExtra = useCallback(() => setReloadKey(k => k + 1), [])
+
+    useEffect(() => {
+        let alive = true
+        ;(async () => {
+            // select('*') để vẫn chạy khi DB chưa có cột task_id (chưa chạy migration 20261208_hang_muc_gon.sql)
+            const [lRes, eRes] = await Promise.all([
+                supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }),
+                canSeeMoney
+                    ? supabase.from('construction_expenses').select('*').eq('project_id', projectId).order('date', { ascending: false })
+                    : Promise.resolve({ data: [] as Expense[] }),
+            ])
+            if (!alive) return
+            setLogs((lRes.data || []) as LogLike[])
+            setExpenses((eRes.data || []) as Expense[])
+            setLoading(false)
+        })()
+        return () => { alive = false }
+    }, [projectId, reloadKey, canSeeMoney])
+
+    // Hàng chờ lỗi khi mất sóng: đếm số đang chờ, có sóng lại tự gửi rồi tải lại hạng mục
+    useEffect(() => {
+        let alive = true
+        const count = () => { pendingIssues(projectId).then(l => { if (alive) setPending(l.length) }) }
+        count()
+        const off = onQueueChange(count)
+        const stop = startIssueSync(ids => { ids.forEach(id => onRefreshTask(id)) })
+        return () => { alive = false; off(); stop() }
+    }, [projectId, onRefreshTask])
+
+    useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t) }, [toast])
+
+    const items = useMemo(() => sortRows(tasks.map(task => ({ task, row: computeRow(task, logs, expenses, today) }))), [tasks, logs, expenses, today])
+    const shown = items.filter(x => filter === 'all' ? true : filter === 'issue' ? x.row.flags.length > 0 : x.row.running)
+    const counts = { issue: items.filter(x => x.row.flags.length).length, running: items.filter(x => x.row.running).length, all: items.length }
+    const totals = items.reduce((s, x) => ({ open: s.open + x.row.open, chi: s.chi + x.row.chi, khoan: s.khoan + x.row.khoan, cong: s.cong + x.row.cong }), { open: 0, chi: 0, khoan: 0, cong: 0 })
+    const doneCount = items.filter(x => x.row.done).length
+    const openTask = tasks.find(t => t.id === openId) || null
+
+    const issueRows = useMemo(() => allIssues(tasks), [tasks])
+    const overdue = issueRows.filter(r => r.issue.status !== 'RESOLVED' && r.issue.dueDate && r.issue.dueDate < today).length
+    const waiting = issueRows.filter(r => isWaitingCheck(r.issue)).length
+    const diaryToday = logs.some(l => l.date?.slice(0, 10) === today)
+    const running = items.filter(x => x.row.running).slice(0, 5)
+
+    const openLoi = (f?: IssueFilter) => { setLoiFilter(f); setLoiKey(k => k + 1); setView('loi') }
+
+    if (!tasks.length) {
+        return <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+            Công trình chưa có hạng mục. Tạo timeline ở tab <b>Tiến độ</b> (nhập từ file hoặc tạo tay), rồi quay lại đây.
+        </div>
+    }
+
+    return (
+        <div className="space-y-3">
+            {/* ── HÔM NAY ── */}
+            {canWrite && <button onClick={() => setCapture(null)} className="w-full py-4 rounded-2xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
+                <Camera className="w-6 h-6" />Chụp lỗi
+            </button>}
+            {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
+                <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
+            </div>}
+            <div className="grid grid-cols-3 gap-2">
+                <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
+                <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
+                <button onClick={onOpenDiary} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
+                    <div className="text-[11px] text-slate-500">Nhật ký hôm nay</div>
+                    <div className={`text-sm font-bold flex items-center gap-1 ${diaryToday ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Viết ngay</>}
+                    </div>
+                </button>
+            </div>
+            {running.length > 0 && view === 'hangmuc' && (
+                <div className="bg-white rounded-xl border border-slate-200">
+                    <div className="px-3 pt-2.5 pb-1 text-[11px] font-semibold text-slate-500">Việc đang chạy</div>
+                    {running.map(({ task, row }) => (
+                        <button key={task.id} onClick={() => setOpenId(task.id)} className="w-full flex items-center gap-2 px-3 py-2 text-left border-t border-slate-100 first:border-0">
+                            <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{task.name}</span>
+                            {row.open > 0 && <span className="text-[11px] font-semibold text-rose-600">{row.open} lỗi</span>}
+                            {row.flags.some(f => f.key === 'late' || f.key === 'forecast_late') && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">trễ</span>}
+                            <ChevronRight className="w-4 h-4 text-slate-300" />
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {canSeeMoney && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <Stat label="Hạng mục xong" value={`${doneCount}/${items.length}`} />
+                    <Stat label="Lỗi đang mở" value={String(totals.open)} warn={totals.open > 0} />
+                    <Stat label="Tổng công" value={String(totals.cong)} />
+                    <Stat label="Chi / Khoán" value={`${money(totals.chi)} / ${totals.khoan ? money(totals.khoan) : '—'}`} warn={totals.khoan > 0 && totals.chi > totals.khoan} />
+                </div>
+            )}
+
+            <div className="flex p-1 bg-slate-100 rounded-xl">
+                {([['hangmuc', 'Hạng mục'], ['loi', `Lỗi · ${totals.open} đang mở`]] as const).map(([v, label]) => (
+                    <button key={v} onClick={() => v === 'loi' ? openLoi() : setView(v)} className={`flex-1 py-2 text-sm font-bold rounded-lg ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
+                ))}
+            </div>
+
+            {view === 'loi' ? (
+                <IssueListView key={loiKey} tasks={tasks} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} />
+            ) : <>
+                <div className="flex gap-1.5 flex-wrap">
+                    {([['issue', 'Có vấn đề'], ['running', 'Đang làm'], ['all', 'Tất cả']] as const).map(([v, label]) => (
+                        <button key={v} onClick={() => setFilter(v)}
+                            className={`px-3.5 py-2 rounded-full text-sm font-semibold border ${filter === v ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}>
+                            {label} <span className="opacity-60">{counts[v]}</span>
+                        </button>
+                    ))}
+                    {loading && <Loader2 className="w-4 h-4 animate-spin text-slate-400 self-center ml-1" />}
+                </div>
+                {shown.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+                        {filter === 'issue' ? 'Không có hạng mục nào có vấn đề.' : 'Không có hạng mục đang làm.'}
+                    </div>
+                ) : (
+                    <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                        {shown.map(({ task, row }) => <RowItem key={task.id} task={task} row={row} showMoney={canSeeMoney} onOpen={() => setOpenId(task.id)} />)}
+                    </div>
+                )}
+            </>}
+
+            {capture !== undefined && (
+                <CaptureIssue projectId={projectId} tasks={tasks} fixedTask={capture}
+                    onClose={() => setCapture(undefined)}
+                    onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
+            )}
+
+            {openTask && (
+                <Detail
+                    key={openTask.id}
+                    task={openTask} projectId={projectId} canWrite={canWrite} canSeeMoney={canSeeMoney} today={today}
+                    row={computeRow(openTask, logs, expenses, today)}
+                    logs={logsForTask(openTask, logs)} expenses={expensesForTask(openTask, expenses)}
+                    onClose={() => setOpenId(null)}
+                    onRefreshTask={onRefreshTask}
+                    onExpenseAdded={loadExtra}
+                    onAddIssue={() => setCapture(openTask)}
+                />
+            )}
+
+            {toast && <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm shadow-lg max-w-[90vw]">{toast}</div>}
+        </div>
+    )
+}
+
+const TodayTile = ({ label, value, tone, onClick }: { label: string; value: number; tone: 'ok' | 'warn' | 'bad'; onClick: () => void }) => (
+    <button onClick={onClick} className={`rounded-xl border px-2.5 py-2.5 text-left ${tone === 'bad' ? 'bg-rose-50 border-rose-200' : tone === 'warn' ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
+        <div className="text-[11px] text-slate-500">{label}</div>
+        <div className={`text-xl font-bold tabular-nums leading-tight ${tone === 'bad' ? 'text-rose-700' : tone === 'warn' ? 'text-amber-700' : 'text-slate-900'}`}>{value}</div>
+    </button>
+)
+
+const Stat = ({ label, value, warn }: { label: string; value: string; warn?: boolean }) => (
+    <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5">
+        <div className="text-[11px] text-slate-500">{label}</div>
+        <div className={`text-base font-bold tabular-nums ${warn ? 'text-rose-600' : 'text-slate-900'}`}>{value}</div>
+    </div>
+)
+
+const RowItem = ({ task, row, showMoney, onOpen }: { task: SupabaseTask; row: HangMucRow; showMoney: boolean; onOpen: () => void }) => {
+    const bad = row.flags.length > 0
+    const stage = stageOf(task)
+    return (
+        <button onClick={onOpen} className={`w-full text-left px-3.5 py-3 flex items-center gap-3 hover:bg-slate-50 ${bad ? 'bg-rose-50/60' : ''}`}>
+            <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                    {row.done && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+                    <span className={`text-sm font-semibold truncate ${row.done ? 'text-slate-500' : 'text-slate-900'}`}>{task.name}</span>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-slate-500 tabular-nums">
+                    <span className={stage === 'doing' ? 'text-slate-900 font-semibold' : ''}>{STAGE_LABEL[stage]}</span>
+                    {task.end_date && <span>Hạn {fmtD(task.end_date).slice(0, 5)}{row.forecast && row.forecast !== task.end_date ? ` · dự kiến ${fmtD(row.forecast).slice(0, 5)}` : ''}</span>}
+                    {task.subcontractor && <span className="truncate max-w-[140px]">{task.subcontractor}</span>}
+                    <span>Lỗi mở <b className={row.open ? 'text-rose-600' : 'text-slate-700'}>{row.open}</b></span>
+                    {showMoney && <span>Công <b className="text-slate-700">{row.cong}</b></span>}
+                    {showMoney && <span>Chi <b className="text-slate-700">{money(row.chi)}</b>{row.khoan ? ` / ${money(row.khoan)}` : ''}</span>}
+                </div>
+                {bad && <div className="mt-1.5 flex flex-wrap gap-1">
+                    {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
+                </div>}
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+        </button>
+    )
+}
+
+interface DetailProps {
+    task: SupabaseTask; projectId: string; canWrite: boolean; canSeeMoney: boolean; today: string; row: HangMucRow
+    logs: LogLike[]; expenses: Expense[]
+    onClose: () => void
+    onRefreshTask: Props['onRefreshTask']
+    onExpenseAdded: () => Promise<void> | void
+    onAddIssue: () => void
+}
+
+const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue }: DetailProps) => {
+    const issues = asIssues(task)
+    const stage = stageOf(task)
+    const [forecast, setForecast] = useState(forecastOf(task) || '')
+    const [busy, setBusy] = useState<string | null>(null)
+    const [msg, setMsg] = useState('')
+    const [showExpenseForm, setShowExpenseForm] = useState(false)
+
+    const setStage = async (next: Stage) => {
+        setMsg('')
+        if (next === stage) return
+        if (next === 'done' && !canMarkDone(task)) { setMsg(`Còn ${row.open} lỗi mở — sửa và đóng hết lỗi rồi mới bấm Xong.`); return }
+        setBusy('stage')
+        const cur = Math.round(task.progress || 0)
+        const fields = next === 'done' ? { status: 'DONE', progress: 100 }
+            : next === 'doing' ? { status: 'DOING', progress: cur > 0 && cur < 100 ? cur : 50 }
+            : { status: 'TODO', progress: 0 }
+        const err = await updateTaskFields(task.id, fields)
+        if (!err) await onRefreshTask(task.id)
+        setBusy(null)
+        setMsg(err ? 'Không lưu được: ' + err : next === 'done' ? 'Đã chuyển hạng mục sang Xong.' : 'Đã lưu.')
+    }
+
+    const saveForecast = async (date: string) => {
+        setForecast(date)
+        setBusy('forecast')
+        const err = await updateTaskFields(task.id, { tags: withForecast(task.tags, date || null) })
+        if (!err) await onRefreshTask(task.id)
+        setBusy(null)
+        if (err) setMsg('Không lưu được ngày dự kiến: ' + err)
+    }
+
+    const setIssue = async (id: string, patch: Partial<SiteIssue>) => {
+        setBusy('issues')
+        const err = await patchIssue(task.id, id, patch)
+        if (!err) await onRefreshTask(task.id)
+        setBusy(null)
+        if (err) setMsg('Không lưu được lỗi: ' + err)
+    }
+
+    const addAfterPhoto = async (id: string, file?: File) => {
+        if (!file) return
+        setBusy('photo-' + id)
+        const url = await uploadPhoto(projectId, file, 'loi-sau')
+        setBusy(null)
+        if (!url) { setMsg('Tải ảnh thất bại — cần có sóng để gửi ảnh đã sửa.'); return }
+        await setIssue(id, { photoAfter: url, status: 'FIXING' })
+    }
+
+    const totalCong = logs.reduce((s, l) => s + workersOf(l), 0)
+    const totalChi = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0)
+    const forecastLate = !!forecast && !!task.end_date && forecast > task.end_date
+
+    return (
+        <div className="fixed inset-0 z-[65] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
+            <div className="bg-slate-50 w-full sm:max-w-xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
+                <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-start gap-3">
+                    <div className="flex-1 min-w-0">
+                        <div className="text-base font-bold text-slate-900 leading-snug">{task.name}</div>
+                        <div className="text-[12px] text-slate-500 mt-0.5">
+                            {[task.category, task.subcontractor, task.start_date && task.end_date ? `Kế hoạch ${fmtD(task.start_date)} → ${fmtD(task.end_date)}` : null].filter(Boolean).join(' · ')}
+                        </div>
+                        {row.flags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">
+                            {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
+                        </div>}
+                    </div>
+                    <button onClick={onClose} className="w-10 h-10 -mr-1 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                </div>
+
+                <div className="p-4 space-y-4">
+                    {msg && <div className="text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">{msg}</div>}
+
+                    {/* Tiến độ: 3 trạng thái + ngày dự kiến xong */}
+                    <Section title="Tiến độ" right={busy === 'stage' || busy === 'forecast' ? <Loader2 className="w-4 h-4 animate-spin text-slate-400" /> : null}>
+                        <div className="grid grid-cols-3 gap-1.5">
+                            {(['todo', 'doing', 'done'] as Stage[]).map(sg => {
+                                const blocked = sg === 'done' && row.open > 0
+                                return <button key={sg} disabled={!canWrite || busy === 'stage'} onClick={() => setStage(sg)}
+                                    className={`py-3 rounded-xl text-sm font-bold border ${stage === sg ? (sg === 'done' ? 'bg-emerald-600 border-emerald-600 text-white' : sg === 'doing' ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-200 border-slate-200 text-slate-700') : 'bg-white border-slate-200 text-slate-600'} ${blocked && stage !== 'done' ? 'opacity-50' : ''}`}>
+                                    {STAGE_LABEL[sg]}
+                                </button>
+                            })}
+                        </div>
+                        {row.open > 0 && stage !== 'done' && <p className="text-[12px] text-slate-500 mt-1.5">Còn {row.open} lỗi mở — đóng hết lỗi mới bấm được Xong.</p>}
+                        {stage !== 'done' && (
+                            <label className="mt-3 flex items-center gap-3 text-sm text-slate-700">
+                                <span className="shrink-0">Dự kiến xong</span>
+                                <input type="date" value={forecast} disabled={!canWrite} onChange={e => saveForecast(e.target.value)}
+                                    className={`flex-1 px-3 py-2.5 border rounded-xl text-base sm:text-sm bg-white ${forecastLate ? 'border-rose-300 text-rose-700' : 'border-slate-200 text-slate-900'}`} />
+                            </label>
+                        )}
+                        {forecastLate && task.end_date && <p className="text-[12px] text-rose-600 mt-1">Trễ {daysBetween(task.end_date, forecast)} ngày so với kế hoạch {fmtD(task.end_date)}.</p>}
+                    </Section>
+
+                    {/* Lỗi */}
+                    <Section title={`Lỗi · ${row.open} đang mở`} icon={<AlertTriangle className="w-4 h-4" />}
+                        right={canWrite && <button onClick={onAddIssue} className="text-sm font-semibold text-[#7A1216] flex items-center gap-1"><Camera className="w-4 h-4" />Chụp lỗi</button>}>
+                        {issues.length === 0 && <p className="text-sm text-slate-500">Chưa có lỗi.</p>}
+                        <div className="space-y-2">
+                            {[...issues].sort((a, b) => Number(a.status === 'RESOLVED') - Number(b.status === 'RESOLVED')).map(i => {
+                                const overdue = i.status !== 'RESOLVED' && i.dueDate && i.dueDate < today
+                                return (
+                                    <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
+                                        <div className="flex gap-3">
+                                            <div className="flex gap-1.5 shrink-0">
+                                                <Thumb url={beforePhotos(i)[0]} label="Trước" />
+                                                <Thumb url={i.photoAfter} label="Sau" />
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="text-sm font-semibold text-slate-900">{i.title || 'Lỗi chưa mô tả'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
+                                                {locationOf(i) && <div className="text-[12px] font-medium text-[#7A1216]">{locationOf(i)}</div>}
+                                                <div className="text-[12px] text-slate-500 mt-0.5">
+                                                    {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}
+                                                </div>
+                                                {isWaitingCheck(i) && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">Tổ báo đã sửa — chờ giám sát kiểm tại chỗ</div>}
+                                            </div>
+                                        </div>
+                                        {canWrite && <div className="flex gap-1.5 mt-2.5 items-center flex-wrap">
+                                            {(['OPEN', 'FIXING', 'RESOLVED'] as IssueStatus[]).map(st => {
+                                                const blocked = st === 'RESOLVED' && !canResolve(i)
+                                                return <button key={st} disabled={busy === 'issues' || blocked} title={blocked ? 'Cần ảnh sau khi sửa' : undefined}
+                                                    onClick={() => i.status !== st && setIssue(i.id, { status: st })}
+                                                    className={`px-3 py-2 rounded-lg text-[12px] font-semibold border disabled:opacity-35 ${i.status === st ? (st === 'RESOLVED' ? 'bg-emerald-600 border-emerald-600 text-white' : st === 'FIXING' ? 'bg-amber-500 border-amber-500 text-white' : 'bg-rose-600 border-rose-600 text-white') : 'bg-white border-slate-200 text-slate-600'}`}>{st === 'RESOLVED' ? 'Kiểm xong · Đóng' : STATUS_LABEL[st]}</button>
+                                            })}
+                                            {i.status !== 'RESOLVED' && <label className="ml-auto text-[12px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer px-2.5 py-2 rounded-lg border border-slate-200 bg-white">
+                                                {busy === 'photo-' + i.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}Ảnh đã sửa
+                                                <input type="file" accept="image/*" capture="environment" hidden onChange={e => { addAfterPhoto(i.id, e.target.files?.[0]); e.target.value = '' }} />
+                                            </label>}
+                                        </div>}
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </Section>
+
+                    {/* Công + chi phí: chỉ quản lý */}
+                    {canSeeMoney && <>
+                        <Section title={`Nhân công · ${totalCong} công`} icon={<Users className="w-4 h-4" />}>
+                            {logs.length === 0 ? <p className="text-sm text-slate-500">Chưa có nhật ký nào ghi hạng mục này. Khi viết nhật ký, chạm chọn đúng hạng mục để công tự cộng vào đây.</p> : (
+                                <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200">
+                                    {logs.slice(0, 14).map(l => <div key={l.id} className="flex justify-between px-3 py-2 text-sm tabular-nums">
+                                        <span className="text-slate-600">{fmtD(l.date)}</span>
+                                        <span className="text-slate-500">chính {l.main_workers || 0} · phụ {(l.sub_workers || 0) + (l.helper_workers || 0)}</span>
+                                        <b className="text-slate-900 w-10 text-right">{workersOf(l)}</b>
+                                    </div>)}
+                                    {logs.length > 14 && <div className="px-3 py-2 text-[12px] text-slate-400">+ {logs.length - 14} ngày trước</div>}
+                                </div>
+                            )}
+                        </Section>
+
+                        <Section title={`Chi phí · ${money(totalChi)}${row.khoan ? ` / khoán ${money(row.khoan)}` : ''}`} icon={<Receipt className="w-4 h-4" />}
+                            right={canWrite && <button onClick={() => setShowExpenseForm(v => !v)} className="text-sm font-semibold text-[#7A1216] flex items-center gap-1"><Plus className="w-4 h-4" />Ghi chi</button>}>
+                            {showExpenseForm && <ExpenseForm projectId={projectId} task={task} today={today}
+                                onCancel={() => setShowExpenseForm(false)}
+                                onSaved={async () => { setShowExpenseForm(false); await onExpenseAdded() }} />}
+                            {expenses.length === 0 && !showExpenseForm ? <p className="text-sm text-slate-500">Chưa có khoản chi nào.</p> : (
+                                <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200">
+                                    {expenses.map(e => <div key={e.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                                        <span className="text-slate-500 tabular-nums w-12 shrink-0">{fmtD(e.date).slice(0, 5)}</span>
+                                        <span className="flex-1 min-w-0 truncate text-slate-700">{stripTag(e.description, task.name)}{e.supplier_name ? ` · ${e.supplier_name}` : ''}</span>
+                                        {e.receipt_photos?.[0] && <a href={e.receipt_photos[0]} target="_blank" rel="noreferrer" className="text-[12px] text-[#7A1216] underline shrink-0">HĐ</a>}
+                                        <b className="tabular-nums text-slate-900 shrink-0">{money(Number(e.amount) || 0)}</b>
+                                    </div>)}
+                                </div>
+                            )}
+                        </Section>
+                    </>}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+const Section = ({ title, icon, right, children }: { title: string; icon?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) => (
+    <section>
+        <div className="flex items-center gap-1.5 mb-2">
+            {icon && <span className="text-slate-500">{icon}</span>}
+            <h3 className="text-sm font-bold text-slate-800 flex-1">{title}</h3>
+            {right}
+        </div>
+        {children}
+    </section>
+)
+
+const Thumb = ({ url, label }: { url?: string; label: string }) => url
+    ? <a href={url} target="_blank" rel="noreferrer" className="block w-14 h-14 rounded-lg overflow-hidden bg-slate-100 border border-slate-200"><img src={url} alt={`Ảnh ${label.toLowerCase()}`} className="w-full h-full object-cover" /></a>
+    : <div className="w-14 h-14 rounded-lg border border-dashed border-slate-300 text-[10px] text-slate-400 flex items-center justify-center">{label}</div>
+
+const fmtD = (s?: string | null) => { if (!s) return ''; const [y, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${y}` }
+const stripTag = (desc: string | null | undefined, name: string) => {
+    const d = String(desc || '')
+    const tag = expenseTag(name)
+    return d.startsWith(tag) ? d.slice(tag.length).trim() || '(không mô tả)' : d || '(không mô tả)'
+}
+
+const ExpenseForm = ({ projectId, task, today, onSaved, onCancel }: { projectId: string; task: SupabaseTask; today: string; onSaved: () => Promise<void>; onCancel: () => void }) => {
+    const [amount, setAmount] = useState('')
+    const [desc, setDesc] = useState('')
+    const [supplier, setSupplier] = useState('')
+    const [photo, setPhoto] = useState<File | null>(null)
+    const [saving, setSaving] = useState(false)
+    const [err, setErr] = useState('')
+    const value = Number(amount.replace(/[^\d]/g, '')) || 0
+
+    const save = async () => {
+        setSaving(true); setErr('')
+        try {
+            let receipt: string[] = []
+            if (photo) { const url = await uploadPhoto(projectId, photo, 'hoa-don'); if (url) receipt = [url] }
+            const base = {
+                project_id: projectId, date: today, category: null, expense_type: 'Khác',
+                supplier_id: null, supplier_name: supplier.trim() || null, amount: value, amount_paid: 0,
+                payment_status: 'unpaid', receipt_photos: receipt, note: null, boq_item_id: null,
+            }
+            let { error } = await supabase.from('construction_expenses').insert([{ ...base, description: desc.trim() || task.name, task_id: task.id }])
+            // DB chưa có cột task_id → gắn hạng mục bằng tiền tố trong nội dung
+            if (error && /task_id/.test(error.message || '')) {
+                ({ error } = await supabase.from('construction_expenses').insert([{ ...base, description: `${expenseTag(task.name)} ${desc.trim()}`.trim() }]))
+            }
+            if (error) { setErr(error.message || 'Không lưu được'); setSaving(false); return }
+            await onSaved()
+        } catch (e) { setErr(e instanceof Error ? e.message : 'Không lưu được'); setSaving(false) }
+    }
+
+    return (
+        <div className="bg-white rounded-xl border border-slate-200 p-3 mb-2 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+                <label className="text-[12px] text-slate-500">Số tiền (đ)
+                    <input inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} placeholder="1.500.000"
+                        className="mt-0.5 w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm text-slate-900 tabular-nums" />
+                </label>
+                <label className="text-[12px] text-slate-500">Người nhận / NCC
+                    <input value={supplier} onChange={e => setSupplier(e.target.value)} className="mt-0.5 w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm text-slate-900" />
+                </label>
+            </div>
+            <input value={desc} onChange={e => setDesc(e.target.value)} placeholder="Nội dung, VD: Keo dán gạch 20 bao"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />
+            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                <Camera className="w-4 h-4" />{photo ? photo.name : 'Chụp hoá đơn (không bắt buộc)'}
+                <input type="file" accept="image/*" capture="environment" hidden onChange={e => setPhoto(e.target.files?.[0] || null)} />
+            </label>
+            {err && <p className="text-[12px] text-rose-600">{err}</p>}
+            <div className="flex gap-2">
+                <button onClick={onCancel} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600">Huỷ</button>
+                <button onClick={save} disabled={saving || value <= 0} className="flex-[2] py-2.5 rounded-xl bg-[#7A1216] text-white text-sm font-bold disabled:opacity-40">
+                    {saving ? 'Đang lưu…' : `Ghi ${value ? money(value) : 'chi phí'}`}
+                </button>
+            </div>
+        </div>
+    )
+}

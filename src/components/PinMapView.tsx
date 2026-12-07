@@ -3,7 +3,7 @@ import { FloorPlan, MarkerNote, UserRoleProfile, CommentReply } from '../types/f
 import {
   ZoomIn, ZoomOut, Maximize, MapPin, Move, Camera, X,
   ChevronDown, MessageSquare, Search, Loader2, Mic, Play, Pause, Send,
-  ChevronLeft, Target
+  ChevronLeft, Target, List, Crosshair, ImageIcon
 } from 'lucide-react';
 import { renderPdfPageToImage, renderPdfPageFromArrayBuffer, getPdfDocumentFromArrayBuffer, renderPdfPageFromDocument } from '../utils/pdfUtils';
 import VoiceNoteRecorder from './VoiceNoteRecorder';
@@ -19,6 +19,20 @@ const parseImages = (photoData: string | null): string[] => {
     return [photoData];
   }
 };
+
+const getMarkerPage = (m: MarkerNote): number => {
+  const t = m.tags?.find(tag => tag.startsWith('page:'));
+  return t ? parseInt(t.slice(5), 10) || 0 : 0;
+};
+const getMarkerStatus = (m: MarkerNote): string =>
+  m.tags?.[0] && !m.tags[0].startsWith('page:') ? m.tags[0] : 'Chưa sửa';
+const isDoneStatus = (s: string) => s === 'Đã duyệt' || s === 'Đã sửa';
+const statusBg = (s: string) => (isDoneStatus(s) ? 'bg-emerald-500' : s === 'Đang sửa' ? 'bg-amber-500' : 'bg-rose-500');
+const STATUS_OPTIONS: { value: string; active: string }[] = [
+  { value: 'Chưa sửa', active: 'bg-rose-500 border-rose-500 text-white' },
+  { value: 'Đang sửa', active: 'bg-amber-500 border-amber-500 text-white' },
+  { value: 'Đã duyệt', active: 'bg-emerald-500 border-emerald-500 text-white' },
+];
 
 interface PinMapViewProps {
   floorPlans: FloorPlan[];
@@ -117,8 +131,13 @@ export default function PinMapView({
   }, [floorPlans]);
 
   // Reset view when plan changes
+  // Marker waiting to be centred once its plan/page image has loaded
+  const pendingFocusRef = useRef<string | null>(null);
   useEffect(() => {
-    setCurrentPageIndex(0);
+    const pid = pendingFocusRef.current;
+    const pm = pid ? markers.find(x => x.id === pid) : null;
+    setCurrentPageIndex(pm && pm.floorPlanId === activePlanId ? getMarkerPage(pm) : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlanId]);
 
   // Handle on-demand PDF rendering when pageIndex or plan changes
@@ -335,109 +354,202 @@ export default function PinMapView({
     }
   }, [mode, activePlanId, onAddMarker, isRenderingPdf, currentPageIndex]);
 
-  const filteredMarkers = useMemo(() => {
+  // Stable numbering for the whole project (oldest = #1), so a defect keeps its number everywhere
+  const markerNo = useMemo(() => {
+    const map: Record<string, number> = {};
+    [...markers].sort((a, b) => a.createdAt - b.createdAt).forEach((m, i) => { map[m.id] = i + 1; });
+    return map;
+  }, [markers]);
+
+  // Pins drawn on the page currently shown
+  const pageMarkers = useMemo(() => {
     if (!activePlanId) return [];
     let list = markers.filter(m => m.floorPlanId === activePlanId);
-    
-    if (activePlan && (activePlan.pageCount || 1) > 1) {
-      list = list.filter(m => {
-        const pageTag = m.tags?.find(t => t.startsWith('page:'));
-        if (pageTag) {
-          return parseInt(pageTag.replace('page:', ''), 10) === currentPageIndex;
-        }
-        return currentPageIndex === 0;
-      });
-    }
+    if (activePlan && (activePlan.pageCount || 1) > 1) list = list.filter(m => getMarkerPage(m) === currentPageIndex);
+    return list;
+  }, [markers, activePlanId, activePlan, currentPageIndex]);
 
+  // Defect list (whole project or this drawing), with status filter + search
+  const [listScope, setListScope] = useState<'all' | 'plan'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'done'>('all');
+  const [showMobileList, setShowMobileList] = useState(false);
+
+  const filteredMarkers = useMemo(() => {
+    const planIds = new Set(floorPlans.map(fp => fp.id));
+    let list = listScope === 'plan'
+      ? markers.filter(m => m.floorPlanId === activePlanId)
+      : markers.filter(m => planIds.has(m.floorPlanId));
+    if (statusFilter === 'open') list = list.filter(m => !isDoneStatus(getMarkerStatus(m)));
+    if (statusFilter === 'done') list = list.filter(m => isDoneStatus(getMarkerStatus(m)));
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      list = list.filter(m => 
-        (m.title && m.title.toLowerCase().includes(q)) || 
+      list = list.filter(m =>
+        (m.title && m.title.toLowerCase().includes(q)) ||
         (m.textNotes && m.textNotes.toLowerCase().includes(q)) ||
-        (m.assignee && m.assignee.toLowerCase().includes(q))
+        (m.assignee && m.assignee.toLowerCase().includes(q)) ||
+        `#${markerNo[m.id]}` === q.trim()
       );
     }
-    return list.sort((a, b) => b.createdAt - a.createdAt);
-  }, [markers, activePlanId, searchQuery, activePlan, currentPageIndex]);
+    return list.sort((a, b) => (markerNo[b.id] || 0) - (markerNo[a.id] || 0));
+  }, [markers, floorPlans, activePlanId, listScope, statusFilter, searchQuery, markerNo]);
 
-  const getStatus = (m: any) => m.tags?.[0] || 'Chưa xử lý';
+  const selectedMarker = markers.find(m => m.id === selectedMarkerId) || null;
+  const selectedOnThisPage = !!selectedMarker && pageMarkers.some(m => m.id === selectedMarker.id);
+
+  // Zoom in and centre the canvas on a marker (canvas is centred, transform-origin centre)
+  const focusOnMarker = useCallback((m: MarkerNote) => {
+    const img = imageRef.current, c = containerRef.current;
+    if (!img || !c) return;
+    const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (w <= 1 || h <= 1) return;
+    const fitScale = Math.min((c.clientWidth - 40) / w, (c.clientHeight - 40) / h);
+    const z = Math.min(10, Math.max(fitScale * 2.5, 0.05));
+    const ox = (m.x / 100 - 0.5) * w, oy = (m.y / 100 - 0.5) * h;
+    setZoom(z);
+    // nudge up so the detail card at the bottom doesn't cover the pin
+    setPan({ x: -ox * z, y: -oy * z - c.clientHeight * 0.18 });
+  }, []);
+
+  const handleSelectFromList = (m: MarkerNote) => {
+    setShowMobileList(false);
+    setMode('pan');
+    onSelectMarker(m.id);
+    const page = getMarkerPage(m);
+    if (m.floorPlanId !== activePlanId) {
+      pendingFocusRef.current = m.id;
+      setLocalActivePlanId(m.floorPlanId);
+    } else if (activePlan && (activePlan.pageCount || 1) > 1 && page !== currentPageIndex) {
+      pendingFocusRef.current = m.id;
+      setCurrentPageIndex(page);
+    } else {
+      focusOnMarker(m);
+    }
+  };
+
+  const handleImageLoad = () => {
+    handleFit();
+    const id = pendingFocusRef.current;
+    if (!id) return;
+    pendingFocusRef.current = null;
+    const m = markers.find(x => x.id === id);
+    if (m && m.floorPlanId === activePlanId) requestAnimationFrame(() => focusOnMarker(m));
+  };
+
+  const setMarkerStatus = (m: MarkerNote, status: string) => {
+    const tags = m.tags || [];
+    const rest = tags.length && !tags[0].startsWith('page:') ? tags.slice(1) : tags;
+    onUpdateMarker({ ...m, tags: [status, ...rest] });
+  };
+
+  const markerImages = (m: MarkerNote) => [
+    ...parseImages(m.photoData),
+    ...parseImages(m.conceptPhotoData || null),
+  ].filter(Boolean);
+
+  const renderIssueList = () => (
+    <>
+      <div className="p-3 border-b border-[#222] shrink-0 flex flex-col gap-2">
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#666] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Tìm lỗi, người phụ trách, #số…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-9 pr-4 py-2 bg-[#222] border-none rounded-lg text-base md:text-sm focus:ring-2 focus:ring-rose-500 transition-shadow outline-none"
+          />
+        </div>
+        <div className="flex gap-1 bg-[#0d0d0d] rounded-lg p-1">
+          {([['all', 'Cả dự án'], ['plan', 'Bản vẽ này']] as const).map(([v, label]) => (
+            <button key={v} onClick={() => setListScope(v)}
+              className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-colors ${listScope === v ? 'bg-[#333] text-white' : 'text-[#777]'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1.5 flex-wrap">
+          {([['all', 'Tất cả'], ['open', 'Chưa xong'], ['done', 'Đã duyệt']] as const).map(([v, label]) => (
+            <button key={v} onClick={() => setStatusFilter(v)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${statusFilter === v ? 'bg-white text-black border-white' : 'border-[#333] text-[#888]'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+        {filteredMarkers.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-40 text-[#666] text-sm text-center px-4">
+            {markers.length ? 'Không có lỗi khớp bộ lọc' : 'Chưa có lỗi nào. Bấm "Chốt lỗi" để ghim lỗi đầu tiên.'}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {filteredMarkers.map((m) => {
+              const status = getMarkerStatus(m);
+              const isActive = selectedMarkerId === m.id;
+              const thumb = markerImages(m)[0];
+              const page = getMarkerPage(m);
+              const plan = floorPlans.find(fp => fp.id === m.floorPlanId);
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => handleSelectFromList(m)}
+                  className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
+                    isActive ? 'border-rose-500 bg-[#2a1114]' : 'border-[#333] hover:border-[#444] bg-[#1a1a1a]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="relative w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-[#222] flex items-center justify-center">
+                      {thumb ? <img src={thumb} alt="" loading="lazy" className="w-full h-full object-cover" /> : <ImageIcon className="w-5 h-5 text-[#555]" />}
+                      <span className={`absolute top-0.5 left-0.5 min-w-[20px] h-5 px-1 rounded-full ${statusBg(status)} text-white text-[10px] font-bold flex items-center justify-center border border-white/80`}>
+                        {markerNo[m.id]}
+                      </span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{m.title || 'Lỗi không tên'}</div>
+                      <div className="text-[11px] text-[#888] truncate mt-0.5">
+                        {plan?.name || 'Bản vẽ'}{(plan?.pageCount || 1) > 1 ? ` · Trang ${page + 1}` : ''}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full text-white ${statusBg(status)}`}>{status}</span>
+                        {m.assignee && <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#222] text-[#aaa] truncate max-w-[110px]">{m.assignee}</span>}
+                        <span className="text-[10px] text-[#666] ml-auto">{new Date(m.createdAt).toLocaleDateString('vi-VN')}</span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
 
   return (
     <div className="flex-1 flex overflow-hidden bg-[#1a1a1a]">
-      {/* LEFT: Issue List Sidebar */}
-      <div className="w-72 border-r border-[#333] flex flex-col shrink-0 hidden md:flex">
-        {/* Header */}
+      {/* LEFT: Issue List Sidebar (desktop) */}
+      <div className="w-80 border-r border-[#333] flex-col shrink-0 hidden md:flex">
         <div className="h-14 border-b border-[#333] flex items-center justify-between px-4 bg-[#111] shrink-0">
           <h3 className="font-bold text-sm text-white">Danh sách lỗi</h3>
           <span className="text-xs font-bold text-[#888] bg-[#333] px-2 py-0.5 rounded-full">
             {filteredMarkers.length}
           </span>
         </div>
-        
-        {/* Search */}
-        <div className="p-3 border-b border-[#222] shrink-0">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#666] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Tìm lỗi..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-[#222] border-none rounded-lg text-sm focus:ring-2 focus:ring-rose-500 transition-shadow outline-none"
-            />
-          </div>
-        </div>
-
-        {/* List */}
-        <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
-          {filteredMarkers.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-40 text-[#666]">
-              <div className="text-sm">Chưa có lỗi nào</div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {filteredMarkers.map((m, idx) => {
-                const status = getStatus(m);
-                const isDone = status === 'Đã duyệt' || status === 'Đã sửa';
-                const bgColor = isDone ? 'bg-emerald-500' : status === 'Đang sửa' ? 'bg-amber-500' : 'bg-[#2a1114]0';
-                const isActive = selectedMarkerId === m.id;
-                
-                return (
-                  <div
-                    key={m.id}
-                    onClick={() => onSelectMarker(m.id)}
-                    className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                      isActive ? 'border-rose-500 shadow-md bg-[#2a1114]' : 'border-[#333] hover:border-[#444] hover:shadow-sm bg-[#1a1a1a]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={`w-6 h-6 shrink-0 rounded-full ${bgColor} text-white text-[11px] font-bold flex items-center justify-center shadow-sm`}>
-                        {idx + 1}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold text-white truncate">
-                          {m.title || 'Lỗi không tên'}
-                        </div>
-                        <div className="text-xs text-[#888] mt-1 line-clamp-2">
-                          {m.textNotes || 'Không có mô tả'}
-                        </div>
-                        <div className="flex items-center justify-between mt-2">
-                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#222] text-[#aaa]">
-                            {status}
-                          </span>
-                          <span className="text-[10px] text-[#666]">
-                            {new Date(m.createdAt).toLocaleDateString('vi-VN')}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {renderIssueList()}
       </div>
+
+      {/* Issue List (mobile, full screen sheet) */}
+      {showMobileList && (
+        <div className="fixed inset-0 z-[70] bg-[#111] flex flex-col md:hidden">
+          <div className="h-14 border-b border-[#333] flex items-center justify-between px-3 shrink-0">
+            <h3 className="font-bold text-base text-white">Danh sách lỗi <span className="text-[#888] font-semibold">({filteredMarkers.length})</span></h3>
+            <button onClick={() => setShowMobileList(false)} className="w-11 h-11 flex items-center justify-center rounded-lg text-[#aaa]" aria-label="Đóng">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          {renderIssueList()}
+        </div>
+      )}
 
       {/* RIGHT: Main Canvas Area */}
       <div className="flex-1 flex flex-col relative bg-[#141414]">
@@ -454,6 +566,12 @@ export default function PinMapView({
           </div>
           
           <div className="flex items-center gap-1.5 md:gap-2">
+            <button
+              onClick={() => setShowMobileList(true)}
+              className="md:hidden px-2.5 py-1.5 text-[11px] font-bold text-white bg-rose-600 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <List className="w-3.5 h-3.5" /> Lỗi ({markers.length})
+            </button>
             <button
               onClick={handleFit}
               className="px-2 py-1.5 md:px-3 text-[10px] md:text-xs font-bold text-[#aaa] bg-[#222] hover:bg-[#333] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
@@ -509,7 +627,7 @@ export default function PinMapView({
                   alt="Floor Plan"
                   className={`max-w-none transition-opacity duration-300 ${isRenderingPdf ? 'opacity-40' : 'opacity-100'}`}
                   draggable={false}
-                  onLoad={handleFit}
+                  onLoad={handleImageLoad}
                   onClick={handleImageClick}
                   style={{
                     pointerEvents: mode === 'pan' ? 'none' : 'auto',
@@ -517,21 +635,19 @@ export default function PinMapView({
                   }}
                 />
 
-                {filteredMarkers.map((m, idx) => {
-                  const status = getStatus(m);
+                {pageMarkers.map((m) => {
+                  const status = getMarkerStatus(m);
                   const isActive = selectedMarkerId === m.id;
-                  const isDone = status === 'Đã duyệt' || status === 'Đã sửa';
-                  const bgColor = isDone ? 'bg-emerald-500' : status === 'Đang sửa' ? 'bg-amber-500' : 'bg-[#2a1114]0';
                   return (
                     <div
                       key={m.id}
-                      className={`absolute transform -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all z-10 ${isActive ? 'scale-125 z-30' : 'hover:scale-110'}`}
+                      className={`absolute transform -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all ${isActive ? 'scale-125 z-30' : 'z-10 hover:scale-110'}`}
                       style={{ left: `${m.x}%`, top: `${m.y}%` }}
                       onClick={(e) => { e.stopPropagation(); onSelectMarker(m.id); }}
                     >
-                      {isActive && <div className="absolute -inset-2 rounded-full bg-[#1a1a1a]/40 animate-ping" />}
-                      <div className={`w-7 h-7 rounded-full ${bgColor} text-white text-[11px] font-bold flex items-center justify-center shadow-lg border-[1.5px] border-white relative z-10`}>
-                        {idx + 1}
+                      {isActive && <div className="absolute -inset-3 rounded-full bg-white/40 animate-ping" />}
+                      <div className={`min-w-[28px] h-7 px-1 rounded-full ${statusBg(status)} text-white text-[11px] font-bold flex items-center justify-center shadow-lg border-2 ${isActive ? 'border-yellow-300' : 'border-white'} relative z-10`}>
+                        {markerNo[m.id]}
                       </div>
                     </div>
                   );
@@ -559,11 +675,11 @@ export default function PinMapView({
 
           {/* Pagination */}
           {activePlan && (activePlan.pageCount || 1) > 1 && (
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-[#111]/80 backdrop-blur-md border border-slate-700/50 p-2 rounded-full shadow-2xl z-40 select-none">
+            <div className={`absolute bottom-6 left-1/2 -translate-x-1/2 items-center gap-4 ${selectedMarker && mode === 'pan' ? 'hidden md:flex' : 'flex'} bg-[#111]/80 backdrop-blur-md border border-slate-700/50 p-2 rounded-full shadow-2xl z-40 select-none`}>
               <button 
                 onClick={handlePrev} 
                 disabled={!hasPrev || isRenderingPdf}
-                className="w-12 h-12 flex items-center justify-center rounded-full bg-[#444] text-slate-200 hover:bg-[#2a1114]0 hover:text-white disabled:opacity-30 disabled:hover:bg-[#444] disabled:hover:text-slate-200 transition-all shadow-md active:scale-95 cursor-pointer"
+                className="w-12 h-12 flex items-center justify-center rounded-full bg-[#444] text-slate-200 hover:bg-rose-500 hover:text-white disabled:opacity-30 disabled:hover:bg-[#444] disabled:hover:text-slate-200 transition-all shadow-md active:scale-95 cursor-pointer"
               >
                 <div className="w-0 h-0 border-y-8 border-y-transparent border-r-[12px] border-r-current mr-1" />
               </button>
@@ -575,7 +691,7 @@ export default function PinMapView({
               <button 
                 onClick={handleNext}
                 disabled={!hasNext || isRenderingPdf}
-                className="w-12 h-12 flex items-center justify-center rounded-full bg-[#444] text-slate-200 hover:bg-[#2a1114]0 hover:text-white disabled:opacity-30 disabled:hover:bg-[#444] disabled:hover:text-slate-200 transition-all shadow-md active:scale-95 cursor-pointer"
+                className="w-12 h-12 flex items-center justify-center rounded-full bg-[#444] text-slate-200 hover:bg-rose-500 hover:text-white disabled:opacity-30 disabled:hover:bg-[#444] disabled:hover:text-slate-200 transition-all shadow-md active:scale-95 cursor-pointer"
               >
                 <div className="w-0 h-0 border-y-8 border-y-transparent border-l-[12px] border-l-current ml-1" />
               </button>
@@ -584,7 +700,7 @@ export default function PinMapView({
 
           {/* Targeting Mode Banner */}
           {mode === 'pin' && (
-            <div className="absolute top-6 left-1/2 -translate-x-1/2 bg-[#2a1114]0 text-white px-6 py-2 rounded-full shadow-xl font-bold flex items-center gap-2 animate-bounce select-none pointer-events-none z-50">
+            <div className="absolute top-6 left-1/2 -translate-x-1/2 bg-rose-500 text-white px-6 py-2 rounded-full shadow-xl font-bold flex items-center gap-2 animate-bounce select-none pointer-events-none z-50">
               <Target className="w-4 h-4" />
               Di chuyển bản đồ vào hồng tâm và chốt vị trí
             </div>
@@ -595,9 +711,9 @@ export default function PinMapView({
             <div className="absolute inset-0 pointer-events-none z-40 flex items-center justify-center">
               <div className="relative flex items-center justify-center">
                 <div className="w-12 h-12 rounded-full border-2 border-rose-500/50" />
-                <div className="absolute w-16 h-px bg-[#2a1114]0/50" />
-                <div className="absolute h-16 w-px bg-[#2a1114]0/50" />
-                <div className="absolute w-2 h-2 bg-[#2a1114]0 rounded-full" />
+                <div className="absolute w-16 h-px bg-rose-500/50" />
+                <div className="absolute h-16 w-px bg-rose-500/50" />
+                <div className="absolute w-2 h-2 bg-rose-500 rounded-full" />
               </div>
             </div>
           )}
@@ -608,7 +724,7 @@ export default function PinMapView({
               <button
                 onClick={handleConfirmCenterPin}
                 disabled={isRenderingPdf}
-                className="bg-rose-600 hover:bg-[#2a1114]0 text-white px-8 py-3 rounded-full font-bold shadow-[0_0_20px_rgba(225,29,72,0.4)] flex items-center gap-2 cursor-pointer transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
+                className="bg-rose-600 hover:bg-rose-500 text-white px-8 py-3 rounded-full font-bold shadow-[0_0_20px_rgba(225,29,72,0.4)] flex items-center gap-2 cursor-pointer transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
               >
                 <Target className="w-5 h-5" />
                 CHỐT PIN TẠI ĐÂY
@@ -616,12 +732,81 @@ export default function PinMapView({
             </div>
           )}
 
+          {/* Selected defect: location + attached photos */}
+          {selectedMarker && mode === 'pan' && (() => {
+            const m = selectedMarker;
+            const status = getMarkerStatus(m);
+            const imgs = markerImages(m);
+            const plan = floorPlans.find(fp => fp.id === m.floorPlanId);
+            const note = m.textNotes || m.transcription;
+            return (
+              <div
+                className="absolute left-2 right-2 bottom-2 md:left-auto md:right-24 md:bottom-6 md:w-[400px] z-[45] bg-[#111]/95 backdrop-blur-md border border-[#333] rounded-2xl shadow-2xl p-3 max-h-[48%] overflow-y-auto"
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start gap-2.5">
+                  <span className={`min-w-[32px] h-8 px-1.5 rounded-full ${statusBg(status)} text-white text-sm font-bold flex items-center justify-center shrink-0`}>
+                    {markerNo[m.id]}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[15px] font-bold text-white leading-snug">{m.title || 'Lỗi không tên'}</div>
+                    <div className="text-[11px] text-[#888] mt-0.5 truncate">
+                      {plan?.name || 'Bản vẽ'}{(plan?.pageCount || 1) > 1 ? ` · Trang ${getMarkerPage(m) + 1}` : ''}
+                      {' · '}{new Date(m.createdAt).toLocaleDateString('vi-VN')}
+                    </div>
+                  </div>
+                  {selectedOnThisPage && (
+                    <button onClick={() => focusOnMarker(m)} className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#222] text-[#ccc] shrink-0" title="Định vị lại" aria-label="Định vị lại">
+                      <Crosshair className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button onClick={() => onSelectMarker(null)} className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#222] text-[#ccc] shrink-0" aria-label="Đóng">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {imgs.length > 0 ? (
+                  <div className="flex gap-2 overflow-x-auto mt-3 pb-1 snap-x">
+                    {imgs.map((src, i) => (
+                      <button key={i} onClick={() => { setGalleryImages(imgs); setGalleryIndex(i); }}
+                        className="shrink-0 w-32 h-24 rounded-lg overflow-hidden bg-[#222] snap-start border border-[#333]">
+                        <img src={src} alt={`Ảnh lỗi ${i + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 text-xs text-[#666] flex items-center gap-1.5"><ImageIcon className="w-4 h-4" /> Chưa có ảnh đính kèm</div>
+                )}
+
+                {note && <p className="text-sm text-[#ccc] mt-3 whitespace-pre-wrap">{note}</p>}
+                {(m.assignee || m.severity) && (
+                  <div className="flex gap-1.5 mt-2 flex-wrap text-[11px]">
+                    {m.assignee && <span className="px-2 py-0.5 rounded-full bg-[#222] text-[#bbb]">Phụ trách: {m.assignee}</span>}
+                    {m.severity && <span className="px-2 py-0.5 rounded-full bg-[#222] text-[#bbb]">Mức độ: {({ critical: 'Nghiêm trọng', high: 'Cao', medium: 'Trung bình', low: 'Thấp' } as Record<string, string>)[m.severity]}</span>}
+                  </div>
+                )}
+
+                <div className="flex gap-1.5 mt-3">
+                  {STATUS_OPTIONS.map(o => (
+                    <button key={o.value} onClick={() => status !== o.value && setMarkerStatus(m, o.value)}
+                      className={`flex-1 py-2 rounded-lg text-xs font-bold border transition-colors ${status === o.value || (o.value === 'Đã duyệt' && status === 'Đã sửa') ? o.active : 'border-[#333] text-[#888] bg-[#1a1a1a]'}`}>
+                      {o.value}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Floating Actions (Right Bottom) */}
-          <div className="absolute bottom-6 right-6 flex flex-col gap-3 z-40">
+          <div className={`absolute bottom-6 right-6 flex-col gap-3 z-40 ${selectedMarker && mode === 'pan' ? 'hidden md:flex' : 'flex'}`}>
             {mode === 'pan' && (
               <button
                 onClick={() => setMode('pin')}
-                className="w-14 h-14 bg-[#2a1114]0 hover:bg-rose-400 text-white rounded-full shadow-xl flex flex-col items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                className="w-14 h-14 bg-rose-500 hover:bg-rose-400 text-white rounded-full shadow-xl flex flex-col items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
               >
                 <Target className="w-5 h-5 mb-0.5" />
                 <span className="text-[9px] font-bold uppercase">Chốt lỗi</span>
@@ -645,6 +830,9 @@ export default function PinMapView({
           </div>
         </div>
       </div>
+      {galleryImages && (
+        <ImageGalleryModal images={galleryImages} initialIndex={galleryIndex} onClose={() => setGalleryImages(null)} />
+      )}
     </div>
   );
 }

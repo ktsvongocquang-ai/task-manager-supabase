@@ -4,6 +4,7 @@ import { addDays, format } from 'date-fns'
 import type { SupabaseDailyLog, DailyLogItem, ConstructionAcceptance, SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { uploadImageToStorage } from '../../services/supabase'
+import { splitWorkItems, stageOf } from './hangMucLogic'
 
 interface DiaryTabProps {
     projectId: string
@@ -49,6 +50,8 @@ const ACC_STATUS_META: Record<string, { label: string; cls: string }> = {
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
+/** Mỗi nhật ký lưu tối đa 6 ảnh thi công — đủ cho báo cáo ngày; ảnh còn lại người báo cáo gửi thẳng vào Zalo từ điện thoại. */
+const MAX_WORK_PHOTOS = 6
 const WEATHER_OPTIONS = ['Nắng', 'Mưa', 'Râm']
 // Chỉ còn Sáng/Chiều — Trưa/Tối/Đêm hiếm khi dùng thực tế, bỏ cho gọn form.
 const WEATHER_PERIODS: { key: string; label: string }[] = [
@@ -83,6 +86,8 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
     const [expandedPhotosLogId, setExpandedPhotosLogId] = useState<string | null>(null)
     const [deletingLogId, setDeletingLogId] = useState<string | null>(null)
     const [isIssue, setIsIssue] = useState(false)
+    /** Báo cáo nhanh: mặc định chỉ hiện ô cần thiết; thời tiết, tình hình, khối lượng, checklist, ảnh sự cố gập vào "Thêm chi tiết". */
+    const [showMore, setShowMore] = useState(false)
     /** Đang chuẩn bị/chờ chia sẻ hệ thống (Web Share API) — 'form' cho form đang mở, hoặc log.id cho 1 bản ghi đã lưu. */
     const [sharingKey, setSharingKey] = useState<string | null>(null)
     /** Index dòng Khối lượng công việc đang hiện dropdown gợi ý tên task (tự dựng — <datalist> gốc không mở được trên mobile). */
@@ -159,7 +164,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
     const resetForm = () => {
         setForm({ date: today(), work_item: '', team_name: '', temperature: '', main_workers: '', sub_workers: '', helper_workers: '', progress: '', notes: '', today_summary: '', tomorrow_plan: '' })
         setWorkPhotos([]); setIncidentPhotos([]); setWeatherPeriods({}); setQualityRatings({}); setWorkItems([])
-        setChecklist([]); setNewChecklistLabel(''); setIsIssue(false)
+        setChecklist([]); setNewChecklistLabel(''); setIsIssue(false); setShowMore(false)
         setEditingLogId(null)
         setAddedTomorrowNames(new Set())
     }
@@ -184,6 +189,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
         setQualityRatings(log.quality_ratings || {})
         setChecklist(log.checklist || [])
         setIsIssue(!!log.is_issue)
+        setShowMore(true)
         const items = dailyLogItems.filter(it => it.daily_log_id === log.id)
         setWorkItems(items.map(it => ({
             item_name: it.item_name, unit: it.unit || '', quantity: it.quantity != null ? String(it.quantity) : '',
@@ -223,8 +229,16 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
     }
 
     const handlePhotoChange = async (kind: 'work' | 'incident', e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files || [])
+        let files = Array.from(e.target.files || [])
         if (!files.length) return
+        if (kind === 'work') {
+            const room = MAX_WORK_PHOTOS - workPhotos.length
+            if (room <= 0) { alert(`Nhật ký lưu tối đa ${MAX_WORK_PHOTOS} ảnh. Ảnh khác gửi thẳng vào Zalo từ điện thoại.`); e.target.value = ''; return }
+            if (files.length > room) {
+                alert(`Nhật ký lưu tối đa ${MAX_WORK_PHOTOS} ảnh — chỉ lấy ${room} ảnh đầu. Ảnh còn lại gửi thẳng vào Zalo từ điện thoại.`)
+                files = files.slice(0, room)
+            }
+        }
         setUploadingPhoto(kind)
         try {
             for (let i = 0; i < files.length; i++) {
@@ -254,6 +268,17 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
 
     /** Tên các task thật của dự án (Bảng tiến độ) — gợi ý khi gõ tên hạng mục trong Khối lượng công việc. */
     const taskNames = useMemo(() => Array.from(new Set((tasks || []).map(t => t.name).filter(Boolean))), [tasks])
+    /** Hạng mục để chạm chọn nhanh: đang làm trước, rồi chưa làm; bỏ hạng mục đã xong. */
+    const quickTasks = useMemo(() => {
+        const list = (tasks || []).filter(t => t.name && stageOf(t) !== 'done')
+        return Array.from(new Set([...list.filter(t => stageOf(t) === 'doing'), ...list.filter(t => stageOf(t) === 'todo')].map(t => t.name))).slice(0, 12)
+    }, [tasks])
+    /** 1 nhật ký ghi nhiều hạng mục, nối bằng "; " — Bảng hạng mục tách ra để cộng công đúng từng hạng mục. */
+    const toggleWorkItem = (name: string) => setForm(f => {
+        const cur = splitWorkItems(f.work_item)
+        const has = cur.some(w => w.toLowerCase() === name.toLowerCase())
+        return { ...f, work_item: (has ? cur.filter(w => w.toLowerCase() !== name.toLowerCase()) : [...cur, name]).join('; ') }
+    })
 
     /** Task chưa xong, rơi vào ngày mai theo lịch — gợi ý nhanh vào Khối lượng công việc hôm nay. */
     const tomorrowTasks = useMemo(() => {
@@ -546,6 +571,22 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                                 placeholder={mode === 'note' ? 'VD: Kiểm tra lại vị trí đặt hố ga, lỗi nứt tường...' : 'Gõ hoặc chọn từ Bảng tiến độ'}
                                 required={mode === 'note'}
                                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-indigo-500" />
+                            {mode !== 'note' && quickTasks.length > 0 && (
+                                <div className="mt-2">
+                                    <p className="text-[11px] text-slate-500 mb-1">Chạm chọn các hạng mục làm hôm nay (chọn được nhiều):</p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {quickTasks.map(name => {
+                                            const on = splitWorkItems(form.work_item).some(w => w.toLowerCase() === name.toLowerCase())
+                                            return (
+                                                <button key={name} type="button" onClick={() => toggleWorkItem(name)}
+                                                    className={`px-2.5 py-1.5 rounded-full text-xs border ${on ? 'bg-[#7A1216] border-[#7A1216] text-white font-semibold' : 'bg-white border-slate-300 text-slate-700'}`}>
+                                                    {name}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                </div>
+                            )}
                             {showHangMucSuggest && mode !== 'note' && (() => {
                                 const suggestions = taskNames.filter(n => n.toLowerCase().includes(form.work_item.toLowerCase())).slice(0, 8)
                                 if (!suggestions.length) return null
@@ -573,6 +614,13 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:border-indigo-500" />
                             </div>
 
+                            <button type="button" onClick={() => setShowMore(v => !v)}
+                                className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-600">
+                                <span>{showMore ? 'Ẩn chi tiết' : 'Thêm chi tiết: thời tiết, tình hình, khối lượng, checklist, ảnh sự cố'}</span>
+                                {showMore ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                            </button>
+
+                            {showMore && (<>
                             {/* Thời tiết Sáng/Chiều */}
                             <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Thời tiết trong ngày</label>
@@ -615,6 +663,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                                     ))}
                                 </div>
                             </div>
+                            </>)}
 
                             <div className="grid grid-cols-3 gap-3">
                                 <div>
@@ -634,6 +683,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                                 </div>
                             </div>
 
+                            {showMore && (<>
                             {/* Khối lượng công việc */}
                             <div>
                                 <div className="flex items-center justify-between mb-2">
@@ -689,6 +739,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                                     })}
                                 </div>
                             </div>
+                            </>)}
 
                             <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Công việc hôm nay</label>
@@ -745,10 +796,11 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                     )}
 
                     <div>
-                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ảnh thi công</label>
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ảnh thi công <span className="normal-case font-medium text-slate-400">{workPhotos.length}/{MAX_WORK_PHOTOS}</span></label>
                         <div className="space-y-2">
                             <PhotoRow urls={workPhotos} onRemove={i => setWorkPhotos(prev => prev.filter((_, idx) => idx !== i))} />
-                            <div className="flex gap-2">
+                            {workPhotos.length >= MAX_WORK_PHOTOS && <p className="text-[11px] text-slate-500">Đủ {MAX_WORK_PHOTOS} ảnh lưu vào nhật ký. Ảnh khác gửi thẳng vào Zalo từ điện thoại.</p>}
+                            <div className={`flex gap-2 ${workPhotos.length >= MAX_WORK_PHOTOS ? 'hidden' : ''}`}>
                                 <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg text-sm text-slate-500 cursor-pointer">
                                     {uploadingPhoto === 'work' ? <Loader2 size={16} className="animate-spin" /> : <Camera size={16} />}
                                     {uploadingPhoto === 'work' ? (uploadProgress || 'Đang tải...') : 'Chụp ảnh'}
@@ -771,7 +823,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                     )}
 
                     {/* Checklist */}
-                    {mode !== 'photo' && (
+                    {(mode === 'note' || (mode !== 'photo' && showMore)) && (
                     <div>
                         <div className="flex items-center justify-between mb-2">
                             <label className="block text-xs font-bold text-slate-500 uppercase">Checklist</label>
@@ -802,7 +854,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                     </div>
                     )}
 
-                    {mode !== 'photo' && mode !== 'note' && (
+                    {mode !== 'photo' && mode !== 'note' && showMore && (
                         <div>
                             <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Ảnh sự cố (nếu có)</label>
                             <div className="space-y-2">
@@ -854,7 +906,7 @@ export const DiaryTab = ({ projectId, logs, dailyLogItems, tasks, acceptances, o
                             <Share2 size={13} /> {sharingKey === 'form-customer' ? 'Đang chuẩn bị...' : saving ? 'Đang lưu...' : 'Gửi khách hàng'}
                         </button>
                     </div>
-                    <p className="text-[10px] text-slate-400 text-center -mt-1">Nội dung được chia sẻ dạng chữ — vào Zalo tự đính kèm thêm ảnh từ điện thoại nếu cần.</p>
+                    <p className="text-[10px] text-slate-400 text-center -mt-1">Bấm gửi = lưu nhật ký (chữ + tối đa {MAX_WORK_PHOTOS} ảnh) rồi chia sẻ phần chữ sang Zalo. Ảnh gửi tiếp trong Zalo từ điện thoại.</p>
                     </form>
                     </div>
                 </div>
