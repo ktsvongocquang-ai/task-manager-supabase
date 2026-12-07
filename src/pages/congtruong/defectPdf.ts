@@ -4,7 +4,7 @@ import { beforePhotos, locationOf, type SiteIssue } from './hangMucLogic'
 /**
  * PDF DANH SÁCH LỖI GỬI ĐỘI / NHÀ THẦU.
  * Vẽ từng trang A4 lên canvas (chữ tiếng Việt dùng font hệ thống, không cần nhúng font vào jsPDF), rồi ghép thành PDF.
- * Mỗi lỗi chiếm khoảng nửa trang: số, mô tả, vị trí (tầng · khu vực), hạng mục, đội, hạn sửa, ảnh lớn.
+ * Lưới 2×3 = 6 lỗi/trang: ảnh (có ảnh đã sửa thì Trước | Sau), số, mô tả, vị trí (tầng · khu vực), hạng mục, hạn sửa.
  * Bấm vào ảnh trong PDF mở ảnh gốc (link) để phóng to cho nét.
  */
 
@@ -69,50 +69,51 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
     text(`Gửi: ${input.team}   ·   Ngày: ${fmtD(input.today)}   ·   ${input.items.length} lỗi${input.author ? `   ·   Lập: ${input.author}` : ''}`, M, y + 20, 19, 400, '#555'); y += 36
     wrap('Sửa đúng hạn, chụp ảnh sau khi sửa và trả lời theo số lỗi (VD "Lỗi 3 xong") trong nhóm Zalo. Lỗi chỉ đóng khi giám sát DQH kiểm tra tại chỗ. Bấm vào ảnh để xem ảnh gốc.', 17, 400, W - 2 * M)
         .forEach(l => { text(l, M, y + 18, 17, 400, '#333'); y += 25 })
-    y += 14
+    y += 10
 
+    // Lưới 2 cột × 3 hàng = 6 lỗi/trang: ảnh trên, chữ dưới. Có ảnh đã sửa thì chia đôi khung ảnh (Trước | Sau).
     const bottom = H - M - 40
+    const COLS = 2, GAP = 24, RGAP = 22
+    const cw = Math.floor((W - 2 * M - GAP) / COLS)
+    const ph = Math.round(cw * 0.56)
+    const TXT = 136
+    const ch = ph + TXT
+    let col = 0
+    const nextRow = () => { col = 0; y += ch + RGAP }
     for (const it of input.items) {
+        if (col === 0 && y + ch > bottom) newPage()
         const iss = it.issue
+        const x0 = M + col * (cw + GAP)
         const before = beforePhotos(iss).slice(0, 2)
-        const slots: { url?: string; label: string }[] = [
-            ...(before.length ? before : [undefined]).map((url, k) => ({ url, label: before.length > 1 ? `Ảnh lỗi ${k + 1}` : 'Ảnh lỗi' })),
-            { url: iss.photoAfter || undefined, label: 'Ảnh đã sửa' },
-        ]
-        const gap = 16
-        const pw = Math.floor((W - 2 * M - gap * (slots.length - 1)) / slots.length)
-        const ph = Math.round(pw * (slots.length > 2 ? 0.8 : 0.72))
-        const titleLines = wrap(iss.title || 'Lỗi chưa mô tả', 26, 700, W - 2 * M - 70, 2)
-        const loc = locationOf(iss)
-        const metaA = loc ? `Vị trí: ${loc}` : ''
-        const metaB = [`Hạng mục: ${it.taskName}`, it.team ? `Đội: ${it.team}` : null, `Hạn sửa: ${fmtD(iss.dueDate)}`, iss.status === 'FIXING' ? 'Đang sửa' : iss.status === 'RESOLVED' ? 'Đã sửa' : 'Chưa sửa'].filter(Boolean).join('   ·   ')
-        const locLines = metaA ? wrap(metaA, 19, 600, W - 2 * M - 70) : []
-        const metaLines = [...locLines, ...wrap(metaB, 19, 400, W - 2 * M - 70)]
-        const blockH = 18 + titleLines.length * 34 + metaLines.length * 27 + 14 + ph + 34
-        if (y + blockH > bottom) newPage()
-
-        g.fillStyle = '#e6e2da'; g.fillRect(M, y, W - 2 * M, 1); y += 18
-        g.beginPath(); g.arc(M + 26, y + 26, 26, 0, Math.PI * 2); g.fillStyle = iss.status === 'RESOLVED' ? '#3FA86B' : '#E5484D'; g.fill()
-        text(String(it.no), M + 26, y + 34, 22, 700, '#fff', 'center')
-        let ty = y + 28
-        titleLines.forEach(l => { text(l, M + 70, ty, 26, 700); ty += 34 })
-        metaLines.forEach((l, k) => { const isLoc = k < locLines.length; text(l, M + 70, ty, 19, isLoc ? 600 : 400, isLoc ? '#7A1216' : '#555'); ty += 27 })
-        y = Math.max(ty, y + 60) + 4
-
-        for (let k = 0; k < slots.length; k++) {
-            const { url, label } = slots[k]
-            const x = M + k * (pw + gap)
-            g.fillStyle = '#f4f2ee'; g.fillRect(x, y, pw, ph)
+        const panels: { url?: string; tag?: string }[] = before.length ? before.map(u => ({ url: u, tag: iss.photoAfter ? 'Trước' : undefined })) : [{}]
+        if (iss.photoAfter) panels.push({ url: iss.photoAfter, tag: 'Sau' })
+        const pg = 6, pw = Math.floor((cw - pg * (panels.length - 1)) / panels.length)
+        for (let k = 0; k < panels.length; k++) {
+            const px = x0 + k * (pw + pg), { url, tag } = panels[k]
+            g.fillStyle = '#f4f2ee'; g.fillRect(px, y, pw, ph)
             const im = url ? await loadImg(url) : null
-            if (im) {
-                cover(im, x, y, pw, ph)
-                links.push({ x, y, w: pw, h: ph, url: url! })
-            } else {
-                text(k === slots.length - 1 ? 'Chờ ảnh sau khi sửa' : 'Không có ảnh', x + pw / 2, y + ph / 2 + 6, 17, 400, '#999', 'center')
+            if (im) { cover(im, px, y, pw, ph); links.push({ x: px, y, w: pw, h: ph, url: url! }) }
+            else text('Không có ảnh', px + pw / 2, y + ph / 2 + 6, 16, 400, '#999', 'center')
+            if (tag) {
+                g.font = `700 15px ${FONT}`; const tw = g.measureText(tag).width + 16
+                g.fillStyle = tag === 'Sau' ? '#3FA86B' : 'rgba(0,0,0,.55)'; g.fillRect(px + pw - tw - 8, y + 8, tw, 26)
+                text(tag, px + pw - tw / 2 - 8, y + 27, 15, 700, '#fff', 'center')
             }
-            text(label + (im ? '  (bấm để xem ảnh gốc)' : ''), x, y + ph + 22, 14, 400, '#888')
         }
-        y += ph + 34
+        // Số lỗi đè lên góc ảnh
+        g.beginPath(); g.arc(x0 + 30, y + 30, 22, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill()
+        g.beginPath(); g.arc(x0 + 30, y + 30, 19, 0, Math.PI * 2); g.fillStyle = iss.status === 'RESOLVED' ? '#3FA86B' : '#E5484D'; g.fill()
+        text(String(it.no), x0 + 30, y + 37, 19, 700, '#fff', 'center')
+
+        let ty = y + ph + 30
+        wrap(iss.title || 'Lỗi chưa mô tả', 21, 700, cw - 4, 2).forEach(l => { text(l, x0, ty, 21, 700); ty += 27 })
+        const loc = locationOf(iss)
+        if (loc) { wrap(`Vị trí: ${loc}`, 17, 600, cw - 4, 1).forEach(l => { text(l, x0, ty, 17, 600, '#7A1216'); ty += 24 }) }
+        const meta = [it.taskName, it.team && it.team !== input.team ? `Đội: ${it.team}` : null, `Hạn ${fmtD(iss.dueDate)}`, iss.status === 'FIXING' ? 'Đang sửa' : iss.status === 'RESOLVED' ? 'Đã sửa' : 'Chưa sửa'].filter(Boolean).join(' · ')
+        wrap(meta, 16, 400, cw - 4, loc ? 2 : 3).forEach(l => { text(l, x0, ty, 16, 400, '#555'); ty += 22 })
+
+        col++
+        if (col === COLS) nextRow()
     }
 
     const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
