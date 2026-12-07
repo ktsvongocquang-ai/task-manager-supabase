@@ -110,9 +110,13 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const diaryToday = logs.some(l => l.date?.slice(0, 10) === today)
     const running = items.filter(x => x.row.running).slice(0, 5)
 
+    // Tránh nháy chữ "chưa có hạng mục" trong lúc đang tải: chờ tối đa 4 giây rồi mới kết luận là trống.
+    const [settled, setSettled] = useState(false)
+    useEffect(() => { const t = setTimeout(() => setSettled(true), 4000); return () => clearTimeout(t) }, [projectId])
     const openLoi = (f?: IssueFilter) => { setLoiFilter(f); setLoiKey(k => k + 1); setView('loi') }
 
     if (!tasks.length) {
+        if (!settled) return <div className="bg-white rounded-2xl border border-slate-200 p-8 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải hạng mục…</div>
         return <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
             Công trình chưa có hạng mục. Tạo timeline ở tab <b>Tiến độ</b> (nhập từ file hoặc tạo tay), rồi quay lại đây.
         </div>
