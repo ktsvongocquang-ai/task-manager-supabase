@@ -116,28 +116,27 @@ test('tin cho đội: mỗi đội 1 đoạn ngắn + link PDF, không dán link
   assert.equal(r.doi.length, 2);
   const son = r.doi.find(d => d.doi === 'Tổ sơn');
   assert.equal(son.so_loi, 2);
-  assert.match(son.text, /📄 Ảnh \+ PDF: https:\/\/dqh\.vercel\.app\/api\/loi\/[\w-]+\.[\w-]+\.pdf/);
+  assert.match(son.text, /📄 Ảnh \+ PDF: https:\/\/dqh\.vercel\.app\/l\/[\w.-]+\.pdf/);
   assert.doesNotMatch(r.text, /storage\/v1\/object/, 'không dán link ảnh dài vào tin');
   assert.match(r.text, /Tổng hợp mọi đội/);
   assert.equal(r.pdf_tong.length, 1);
 });
 
-test('link PDF có ký: đúng công trình + đội, sửa token là bị chặn, hết hạn báo rõ', async () => {
-  process.env.SHARE_SECRET = 'test-secret';
-  const { signShare, verifyShare } = await import('../../lib/core/share.js');
+test('link PDF ngắn có ký: đúng công trình + đội, sửa token là bị chặn, hết hạn báo rõ', async () => {
+  const { signLoi, verifyLoi, teamHash } = await import('../../lib/core/share.js');
   const { defectPdfUrl, defectRowsForPdf } = await import('../../lib/core/defects.js');
-  const tok = defectPdfUrl(PR.ct, 'Tổ sơn').match(/\/api\/loi\/(.+)\.pdf$/)[1];
-  const p = verifyShare(tok, 'loi');
-  assert.equal(p.p, PR.ct); assert.equal(p.t, 'Tổ sơn');
-  assert.throws(() => verifyShare(tok.slice(0, -2) + 'xx', 'loi'), /không hợp lệ/);
-  const [body] = tok.split('.');
-  const forged = Buffer.from(JSON.stringify({ k: 'loi', p: PR.ct, t: '*', e: 9e9 })).toString('base64url');
-  assert.throws(() => verifyShare(forged + '.' + tok.split('.')[1], 'loi'), /không hợp lệ/);
-  assert.ok(body);
-  assert.throws(() => verifyShare(signShare({ k: 'loi', p: PR.ct, t: '*' }, -1), 'loi'), /hết hạn/);
-  const d = await defectRowsForPdf({ projectId: PR.ct, team: 'Tổ sơn' });
-  assert.equal(d.projectName, 'Căn hộ Sunrise Q7');
+  const url = defectPdfUrl(PR.ct, 'Tổ sơn');
+  assert.ok(url.length < 90, 'link phải ngắn: ' + url.length);
+  const tok = url.match(/\/l\/(.+)\.pdf$/)[1];
+  assert.deepEqual(verifyLoi(tok), { projectId: PR.ct, team: teamHash('Tổ sơn') });
+  assert.throws(() => verifyLoi(tok.slice(0, -2) + 'xx'), /không hợp lệ/);
+  const parts = tok.split('.'); parts[1] = '0';
+  assert.throws(() => verifyLoi(parts.join('.')), /không hợp lệ/, 'không đổi được đội thành "mọi đội"');
+  assert.throws(() => verifyLoi(signLoi(PR.ct, '*', -1)), /hết hạn/);
+  const d = await defectRowsForPdf({ projectId: PR.ct, teamH: teamHash('Tổ sơn') });
+  assert.equal(d.projectName, 'Căn hộ Sunrise Q7'); assert.equal(d.team, 'Tổ sơn');
   assert.deepEqual(d.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
+  assert.equal((await defectRowsForPdf({ projectId: PR.ct })).items.length, 3);
 });
 
 test('HTML PDF lỗi: có mã, vị trí, ảnh sau khi đã báo sửa; không có lỗi thì báo cảm ơn', async () => {

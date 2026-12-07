@@ -33,6 +33,10 @@
     },
     "rewrites": [
         {
+            "source": "/l/(.*)\\.pdf",
+            "destination": "/api/loi/pdf?t=$1"
+        },
+        {
             "source": "/api/loi/(.*)\\.pdf",
             "destination": "/api/loi/pdf?t=$1"
         },

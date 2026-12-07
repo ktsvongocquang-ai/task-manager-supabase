@@ -1,4 +1,4 @@
-// /api/loi/<token>.pdf — PDF lỗi đang mở của 1 đội (hoặc mọi đội) ở 1 công trình, mở thẳng trên điện thoại.
+// /l/<token>.pdf (rewrite → /api/loi/pdf) — PDF lỗi đang mở của 1 đội (hoặc mọi đội) ở 1 công trình, mở thẳng trên điện thoại.
 // Không cần đăng nhập: token có ký (lib/core/share.js), hết hạn sau 30 ngày, chỉ xem được đúng đội/công trình đã ký.
 // Mỗi lần mở là danh sách mới nhất. Bot Zalo gửi link này thay cho link ảnh dài.
 import { CoreError } from '../../lib/core/db.js';
@@ -18,7 +18,7 @@ export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405, 'Chỉ mở bằng GET');
   if (limited(ip)) return fail(429, 'Mở quá nhiều lần, thử lại sau 1 phút');
   const u = new URL(req.url || '/', 'http://x');
-  const token = u.searchParams.get('t') || (u.pathname.match(/\/api\/loi\/([^/]+?)\.pdf$/) || [])[1];
+  const token = u.searchParams.get('t') || (u.pathname.match(/\/(?:api\/loi|l)\/([^/]+?)\.pdf$/) || [])[1];
   try {
     const { pdf, filename } = await renderDefectsPdfFromToken(token, { fontCss: embeddedFontCss, toPdf: html => renderHtmlToPdf(html, { timeout: 20000 }) });
     res.statusCode = 200;
