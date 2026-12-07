@@ -47,7 +47,8 @@ const STATUS_LABEL: Record<ConstructionAcceptance['status'], { label: string; cl
     failed: { label: 'Không đạt', cls: 'bg-red-50 text-red-700' },
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
+// Ngày theo giờ máy (VN) — toISOString là giờ UTC nên trước 7h sáng ra ngày hôm qua
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const emptyCriterion = (): CriterionDraft => ({ key: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: '', status: null, note: '', photos: [] })
 
 const fmtDateVN = (v: string) => {

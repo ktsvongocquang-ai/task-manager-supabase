@@ -49,7 +49,8 @@ const ACC_STATUS_META: Record<string, { label: string; cls: string }> = {
     failed: { label: 'Không đạt', cls: 'text-red-600' },
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
+// Ngày theo giờ máy (VN) — toISOString là giờ UTC nên trước 7h sáng ra ngày hôm qua
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** Mỗi nhật ký lưu tối đa 6 ảnh thi công — đủ cho báo cáo ngày; ảnh còn lại người báo cáo gửi thẳng vào Zalo từ điện thoại. */
 const MAX_WORK_PHOTOS = 6
 const WEATHER_OPTIONS = ['Nắng', 'Mưa', 'Râm']

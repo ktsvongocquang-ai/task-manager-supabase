@@ -167,6 +167,8 @@ export const NO_TEAM = 'Chưa gán đội'
 /** Hạn sửa mặc định theo mức độ: nhẹ 2 ngày, nặng (phải đục/làm lại) 5 ngày. */
 export const DUE_DAYS = { LOW: 2, MEDIUM: 2, HIGH: 5 } as const
 export const isWaitingCheck = (i: SiteIssue) => i.status !== 'RESOLVED' && !!i.photoAfter
+/** Danh sách tổ đội DQH hay dùng (từ timeline Villa Ms. Trang) — gợi ý khi hạng mục chưa gán tổ. */
+export const DEFAULT_TEAMS = ['Tổ xây – tô', 'Tổ ốp lát', 'Tổ sơn', 'Tổ điện nước', 'Tổ thạch cao', 'Tổ đá', 'Tổ chống thấm', 'Tổ sắt', 'Xưởng gỗ DQH', 'Tổ lắp nội thất', 'Đội cảnh quan']
 export const DEFAULT_FLOORS = ['Tầng trệt', 'Lửng', 'Lầu 1', 'Lầu 2', 'Lầu 3', 'Tum', 'Mái', 'Ngoài nhà']
 
 export interface IssueRow { task: TaskLike & { subcontractor?: string | null }; issue: SiteIssue; team: string }

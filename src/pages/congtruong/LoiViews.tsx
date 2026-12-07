@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Camera, FileDown, ImagePlus, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
+import { supabase } from '../../services/supabase'
 import {
-    CAUSES, DEFAULT_FLOORS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
+    CAUSES, DEFAULT_FLOORS, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
     locationOf, teamSummary, todayLocal,
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
@@ -25,14 +26,35 @@ const writeLast = (projectId: string, v: Last) => { try { localStorage.setItem(l
 
 const addDays = (s: string, n: number) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return todayLocal(d) }
 
-const useIssueOptions = (tasks: SupabaseTask[]) => useMemo(() => {
-    const rows = allIssues(tasks)
-    return {
-        floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
-        areas: distinctValues(rows.map(r => r.issue.area)),
-        teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
-    }
-}, [tasks])
+/** Tên tổ đội / thầu phụ đã khai báo trong hệ thống (bảng construction_subcontractors) — tải 1 lần. */
+let subNamesCache: string[] | null = null
+const useSubcontractorNames = () => {
+    const [names, setNames] = useState<string[]>(subNamesCache || [])
+    useEffect(() => {
+        if (subNamesCache) return
+        let alive = true
+        ;(async () => {
+            const { data } = await supabase.from('construction_subcontractors').select('name')
+            subNamesCache = (data || []).map((r: { name?: string | null }) => String(r.name || '').trim()).filter(Boolean)
+            if (alive) setNames(subNamesCache)
+        })()
+        return () => { alive = false }
+    }, [])
+    return names
+}
+
+const useIssueOptions = (tasks: SupabaseTask[]) => {
+    const subs = useSubcontractorNames()
+    return useMemo(() => {
+        const rows = allIssues(tasks)
+        return {
+            floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
+            areas: distinctValues(rows.map(r => r.issue.area)),
+            // Đội: đã dùng cho lỗi + tổ của hạng mục + tổ đội đã khai báo, rồi đến danh sách tổ DQH hay dùng
+            teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor), ...subs], DEFAULT_TEAMS),
+        }
+    }, [tasks, subs])
+}
 
 const Chips = ({ values, value, onPick, max = 10 }: { values: string[]; value: string; onPick: (v: string) => void; max?: number }) => (
     <div className="flex flex-wrap gap-1.5">
