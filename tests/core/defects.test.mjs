@@ -126,17 +126,17 @@ test('link PDF ngắn có ký: đúng công trình + đội, sửa token là b�
   const { signLoi, verifyLoi, teamHash } = await import('../../lib/core/share.js');
   const { defectPdfUrl, defectRowsForPdf } = await import('../../lib/core/defects.js');
   const url = defectPdfUrl(PR.ct, 'Tổ sơn');
-  assert.ok(url.length < 90, 'link phải ngắn: ' + url.length);
+  assert.ok(url.length <= 55, 'link phải ngắn: ' + url.length + ' ' + url);
   const tok = url.match(/\/l\/(.+)\.pdf$/)[1];
-  assert.deepEqual(verifyLoi(tok), { projectId: PR.ct, team: teamHash('Tổ sơn') });
+  assert.deepEqual(verifyLoi(tok), { idPrefix: PR.ct.slice(0, 8), team: teamHash('Tổ sơn') });
   assert.throws(() => verifyLoi(tok.slice(0, -2) + 'xx'), /không hợp lệ/);
-  const parts = tok.split('.'); parts[1] = '0';
-  assert.throws(() => verifyLoi(parts.join('.')), /không hợp lệ/, 'không đổi được đội thành "mọi đội"');
-  assert.throws(() => verifyLoi(signLoi(PR.ct, '*', -1)), /hết hạn/);
-  const d = await defectRowsForPdf({ projectId: PR.ct, teamH: teamHash('Tổ sơn') });
+  assert.throws(() => verifyLoi(tok.slice(0, 8) + '00000' + tok.slice(13)), /không hợp lệ/, 'không đổi được đội thành "mọi đội"');
+  assert.equal(verifyLoi(signLoi(PR.ct, '*')).team, '00000');
+  const d = await defectRowsForPdf({ idPrefix: PR.ct.slice(0, 8), teamH: teamHash('Tổ sơn') });
   assert.equal(d.projectName, 'Căn hộ Sunrise Q7'); assert.equal(d.team, 'Tổ sơn');
   assert.deepEqual(d.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
   assert.equal((await defectRowsForPdf({ projectId: PR.ct })).items.length, 3);
+  await assert.rejects(defectRowsForPdf({ idPrefix: 'ffffffff' }), /Không tìm thấy/);
 });
 
 test('HTML PDF lỗi: có mã, vị trí, ảnh sau khi đã báo sửa; không có lỗi thì báo cảm ơn', async () => {
