@@ -150,7 +150,7 @@ export const NhatKyList = (props: Props) => {
                 <button onClick={() => setView('ngay')} className={`flex-1 py-1.5 rounded-full text-sm font-semibold ${view === 'ngay' ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>Theo ngày</button>
                 <button onClick={() => setView('hientruong')} className={`flex-1 py-1.5 rounded-full text-sm font-semibold ${view === 'hientruong' ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>Hiện trường theo buổi</button>
             </div>
-            {view === 'ngay' ? <NhatKyTheoNgay {...props} /> : <HienTruongView projectId={props.projectId} projectName={props.projectName} logs={props.logs} />}
+            {view === 'ngay' ? <NhatKyTheoNgay {...props} /> : <HienTruongView projectId={props.projectId} projectName={props.projectName} logs={props.logs} canWrite={props.canWrite} />}
         </div>
     )
 }
