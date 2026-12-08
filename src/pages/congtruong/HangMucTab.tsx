@@ -235,7 +235,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             </>}
 
             {capture !== undefined && (
-                <CaptureIssue projectId={projectId} tasks={tasks} fixedTask={capture}
+                <CaptureIssue projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} fixedTask={capture}
                     onClose={() => setCapture(undefined)}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
             )}

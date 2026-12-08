@@ -15,6 +15,8 @@ type Rec = {
 }
 type RecCtor = new () => Rec
 
+const IS_IOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
 const getCtor = (): RecCtor | null => {
     const w = window as unknown as { SpeechRecognition?: RecCtor; webkitSpeechRecognition?: RecCtor }
     return w.SpeechRecognition || w.webkitSpeechRecognition || null
@@ -34,19 +36,25 @@ export const VoiceButton = ({ onText, big, label = 'Nói' }: Props) => {
     const rec = useRef<Rec | null>(null)
     const cb = useRef(onText)
     useEffect(() => { cb.current = onText }, [onText])
-    useEffect(() => () => { try { rec.current?.stop() } catch { /* bỏ qua */ } }, [])
+    useEffect(() => () => { try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null }, [])
 
     const start = () => {
         const Ctor = getCtor()
         if (!Ctor) { setHint('Máy này chưa nói được trong app. Bấm nút mic trên bàn phím để nói.'); return }
         setHint('')
+        // Phiên cũ chưa tắt hẳn (iPhone hay bị) → huỷ trước, nếu không lần nói thứ 2 không chạy.
+        try { (rec.current as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ }
+        rec.current = null
         const r = new Ctor()
-        r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
+        // iPhone/iPad: chế độ nghe liên tục hay treo sau lần đầu và lặp chữ → nghe từng câu, mỗi lần bấm 1 câu.
+        r.lang = 'vi-VN'; r.continuous = !IS_IOS; r.interimResults = true
+        const done = new Set<number>()
         r.onresult = e => {
+            if (rec.current !== r) return
             let temp = ''
             for (let i = e.resultIndex; i < e.results.length; i++) {
                 const res = e.results[i]
-                if (res.isFinal) cb.current(res[0].transcript)
+                if (res.isFinal) { if (!done.has(i)) { done.add(i); cb.current(res[0].transcript) } }
                 else temp += res[0].transcript
             }
             setInterim(temp)
@@ -55,11 +63,17 @@ export const VoiceButton = ({ onText, big, label = 'Nói' }: Props) => {
             if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') setHint('Chưa cho phép micro. Mở cài đặt trình duyệt, cho phép micro cho app.')
             else if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') setHint('Không nghe rõ, bấm nói lại.')
         }
-        r.onend = () => { setOn(false); setInterim('') }
+        r.onend = () => { if (rec.current === r) { rec.current = null; setOn(false); setInterim('') } }
         rec.current = r
-        try { r.start(); setOn(true) } catch { setHint('Không bật được micro, thử lại.') }
+        try { r.start(); setOn(true) } catch { rec.current = null; setHint('Không bật được micro, thử lại.') }
     }
-    const stop = () => { try { rec.current?.stop() } catch { /* bỏ qua */ } setOn(false) }
+    const stop = () => {
+        const r = rec.current
+        try { r?.stop() } catch { /* bỏ qua */ }
+        setOn(false)
+        // Máy không báo 'kết thúc' thì 1,5 giây sau tự nhả để lần bấm sau vẫn nói được.
+        setTimeout(() => { if (rec.current === r) { try { (r as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ } rec.current = null; setInterim('') } }, 1500)
+    }
 
     return (
         <div className={big ? 'w-full' : 'inline-flex flex-col items-end'}>

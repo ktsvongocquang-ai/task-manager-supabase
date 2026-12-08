@@ -4,7 +4,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import {
-    DEFAULT_FLOORS, allIssues, beforePhotos, computeRow, defectCode, distinctValues, fold, locationOf, splitWorkItems, todayLocal,
+    DEFAULT_FLOORS, allIssues, computeRow, defectCode, distinctValues, fold, splitWorkItems, todayLocal,
     type LogLike,
 } from './hangMucLogic'
 import { VoiceButton } from './VoiceInput'
@@ -66,7 +66,9 @@ interface QuickProps {
 export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIssue, onClose }: QuickProps) => {
     const today = todayLocal()
     const last = useMemo(() => readLast(projectId), [projectId])
-    const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([])
+    const [photos, setPhotos] = useState<{ blob: Blob; url: string; text: string }[]>([])
+    /** Ảnh đang được nói/ghi chú — mỗi ảnh 1 câu riêng. */
+    const [sel, setSel] = useState(0)
     const [busyPhoto, setBusyPhoto] = useState(false)
     const [text, setText] = useState('')
     const [tag, setTag] = useState('')
@@ -93,26 +95,43 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
         if (!list.length) return
         setBusyPhoto(true); setErr('')
         for (const f of list) {
-            try { const blob = await compressImageToBlob(f, 1600, 0.82); setPhotos(p => [...p, { blob, url: URL.createObjectURL(blob) }]) }
+            try {
+                const blob = await compressImageToBlob(f, 1600, 0.82)
+                setPhotos(p => { setSel(p.length); return [...p, { blob, url: URL.createObjectURL(blob), text: '' }] })
+            }
             catch { setErr('Không đọc được ảnh, chụp lại giúp.') }
         }
         setBusyPhoto(false)
     }
 
+    /** Chữ đang sửa: chú thích của ảnh đang chọn, chưa có ảnh thì là ghi chú chung. */
+    const curText = photos.length ? (photos[Math.min(sel, photos.length - 1)]?.text ?? '') : text
+    const setCurText = (f: (t: string) => string) => {
+        if (photos.length) setPhotos(ps => ps.map((p, i) => i === Math.min(sel, ps.length - 1) ? { ...p, text: f(p.text) } : p))
+        else setText(f)
+    }
+
     const save = async (keepGoing: boolean) => {
         if (!photos.length && !text.trim()) { setErr('Chụp ít nhất 1 ảnh hoặc nói 1 câu.'); return }
         setSaving(true); setErr(''); setNote('')
-        const res = await saveQuickNote({
-            id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, projectId, date: today,
-            text, taskName: task || null, floor: floor || null, tag: tag || null, engineerId: engineerId || null, at: Date.now(),
-        }, photos.map(p => p.blob))
+        // Mỗi ảnh 1 dòng nhật ký với câu nói của chính nó (không có ảnh → 1 dòng chữ).
+        const items = photos.length ? photos.map(p => ({ text: p.text, blobs: [p.blob] })) : [{ text, blobs: [] as Blob[] }]
+        let res: Awaited<ReturnType<typeof saveQuickNote>> = { status: 'sent' }
+        for (const it of items) {
+            const r = await saveQuickNote({
+                id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, projectId, date: today,
+                text: it.text, taskName: task || null, floor: floor || null, tag: tag || null, engineerId: engineerId || null, at: Date.now(),
+            }, it.blobs)
+            if (r.status === 'error') { res = r; break }
+            if (r.status === 'queued') res = r
+        }
         setSaving(false)
         if (res.status === 'error') { setErr('Không lưu được: ' + res.error); return }
         writeLast(projectId, { task, floor })
         onSaved(res.status)
         photos.forEach(p => URL.revokeObjectURL(p.url))
         if (!keepGoing) { onClose(); return }
-        setPhotos([]); setText(''); setTag(''); setCount(c => c + 1)
+        setPhotos([]); setSel(0); setText(''); setTag(''); setCount(c => c + items.length)
         setNote(res.status === 'queued' ? 'Đã lưu trên máy (mất sóng), có sóng tự gửi.' : 'Đã lưu, đang gửi nền. Chụp tiếp.')
         setTimeout(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, 50)
     }
@@ -127,12 +146,16 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </>}>
             {note && <p className="text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">{note}</p>}
             <div className="flex gap-2 flex-wrap">
-                {photos.map((p, i) => (
-                    <div key={p.url} className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200">
-                        <img src={p.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
-                        <button onClick={() => { URL.revokeObjectURL(p.url); setPhotos(x => x.filter(y => y.url !== p.url)) }} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-3.5 h-3.5" /></button>
-                    </div>
-                ))}
+                {photos.map((p, i) => {
+                    const active = i === Math.min(sel, photos.length - 1)
+                    return (
+                        <div key={p.url} onClick={() => setSel(i)} className={`relative w-20 h-20 rounded-xl overflow-hidden border-2 cursor-pointer ${active && photos.length > 1 ? 'border-rose-600' : 'border-slate-200'}`}>
+                            <img src={p.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
+                            {p.text && <span className="absolute inset-x-0 bottom-0 bg-black/60 text-white text-[10px] leading-tight px-1 py-0.5 line-clamp-2">{p.text}</span>}
+                            <button onClick={e => { e.stopPropagation(); URL.revokeObjectURL(p.url); setPhotos(x => x.filter(y => y.url !== p.url)); setSel(0) }} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-3.5 h-3.5" /></button>
+                        </div>
+                    )
+                })}
                 {photos.length < MAX_PHOTOS && <>
                     <label className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-400 bg-white flex flex-col items-center justify-center text-[12px] text-slate-700 font-semibold cursor-pointer">
                         {busyPhoto ? <Loader2 className="w-6 h-6 animate-spin" /> : <><Camera className="w-6 h-6 mb-0.5" />Chụp</>}
@@ -146,8 +169,9 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </div>
 
             <div>
-                <VoiceButton key={count} big label="Bấm để nói" onText={s => setText(t => appendSpoken(t, s))} />
-                <textarea value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
+                {photos.length > 1 && <p className="text-[12px] font-semibold text-rose-700 mb-1.5">Đang nói cho ảnh {Math.min(sel, photos.length - 1) + 1}/{photos.length} — chạm ảnh khác để nói tiếp cho ảnh đó</p>}
+                <VoiceButton key={`${count}-${sel}`} big label={photos.length ? 'Bấm để nói về ảnh này' : 'Bấm để nói'} onText={s => setCurText(t => appendSpoken(t, s))} />
+                <textarea value={curText} onChange={e => { const v = e.target.value; setCurText(() => v) }} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
                     className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
             </div>
 
@@ -309,15 +333,14 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         const ok = await saveDiary()
         if (!ok || !share) { setBusy(''); if (ok) setMsg('Đã lưu nhật ký hôm nay.'); return }
         try {
-            const defectPhotos = newIssues.map(r => ({ url: beforePhotos(r.issue)[0], caption: `${defectCode(r.issue.id)} · ${r.issue.title || 'Lỗi'} · ${r.team}${locationOf(r.issue) ? ' · ' + locationOf(r.issue) : ''}` }))
-                .filter(p => !!p.url) as { url: string; caption: string }[]
             const blob = await buildDiaryPdf({
                 projectName, dateLabel: fmtDay(today), author: authorName,
                 sections: companySections({ work, events, workersMain: main, workersSub: sub, newIssues, waiting, tomorrow }),
-                photos: [...companyChosen, ...defectPhotos],
+                // Ảnh lỗi không vào nhật ký — lỗi có PDF riêng (Chụp lỗi → Xuất PDF). Nhật ký chỉ liệt kê mã lỗi.
+                photos: companyChosen,
             })
             const file = new File([blob], `Nhat ky ${safeFileName(projectName)} ${today}.pdf`, { type: 'application/pdf' })
-            const text = companyShortText({ projectName, day: today, author: authorName, notes: quick.length, newIssues: newIssues.length, waiting: waiting.length, photos: companyChosen.length + defectPhotos.length })
+            const text = companyShortText({ projectName, day: today, author: authorName, notes: quick.length, newIssues: newIssues.length, waiting: waiting.length, photos: companyChosen.length })
             const r = await shareFiles([file], text)
             if (r === 'fallback') setMsg('Đã lưu nhật ký và tải PDF về máy. Chữ đã copy sẵn.')
             else if (r === 'shared') setMsg('Đã lưu và gửi nhật ký.')

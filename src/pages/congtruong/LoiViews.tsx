@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, FileDown, ImagePlus, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
@@ -77,11 +77,15 @@ interface CaptureProps {
     /** Gọi sau mỗi lần lưu: 'sent' = đã lên hệ thống, 'queued' = mất sóng, đang chờ gửi. */
     onSaved: (taskId: string, status: 'sent' | 'queued') => void
     onClose: () => void
+    projectName?: string
+    authorName?: string
 }
 
 type LocalPhoto = { blob: Blob; url: string }
+/** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
+type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 
-export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: CaptureProps) => {
+export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose }: CaptureProps) => {
     const today = todayLocal()
     const opts = useIssueOptions(tasks)
     const last = useMemo(() => readLast(projectId), [projectId])
@@ -101,6 +105,11 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
     const [err, setErr] = useState('')
     const [savedCount, setSavedCount] = useState(0)
     const [note, setNote] = useState('')
+    const [batch, setBatch] = useState<BatchItem[]>([])
+    const [pdfBusy, setPdfBusy] = useState(false)
+    const camRef = useRef<HTMLInputElement>(null)
+    // Mở là bật camera luôn
+    useEffect(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
 
     // Ảnh chỉ nén và giữ trên máy — tải lên lúc Lưu (mất sóng thì vào hàng chờ), không bắt chờ mạng lúc chụp.
     const pick = async (files: FileList | null) => {
@@ -156,14 +165,35 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
         if (res.status === 'error') { setErr('Không lưu được: ' + res.error); return }
         writeLast(projectId, { floor, area, team })
         onSaved(task.id, res.status)
-        if (!keepGoing) { onClose(); return }
-        // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả
-        photos.forEach(p => URL.revokeObjectURL(p.url))
+        const urls = photos.map(p => p.url)
+        const nextBatch = [...batch, { taskName: task.name, issue: { ...issue, photos: urls }, urls }]
+        setBatch(nextBatch)
+        // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt.
+        if (!keepGoing && nextBatch.length < 2) { urls.forEach(u => URL.revokeObjectURL(u)); onClose(); return }
+        // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả (ảnh giữ lại cho PDF đợt này)
         setPhotos([]); setTitle(''); setCause(''); setSavedCount(n => n + 1)
-        setNote(res.status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : 'Đã lưu. Chụp lỗi tiếp theo.')
+        setNote(keepGoing ? (res.status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : 'Đã lưu. Chụp lỗi tiếp theo.') : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
+        if (keepGoing) setTimeout(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, 50)
     }
 
-    const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); onClose() }
+    const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); batch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose() }
+
+    /** 1 file PDF cho cả đợt chụp lỗi (mỗi lỗi có mã, ảnh, vị trí, đội). */
+    const exportBatch = async () => {
+        if (!batch.length) return
+        setPdfBusy(true); setErr('')
+        try {
+            const teams = [...new Set(batch.map(b => b.issue.team || ''))]
+            const label = teams.length === 1 && teams[0] ? teams[0] : 'Đợt kiểm ' + new Date().toTimeString().slice(0, 5)
+            const blob = await buildDefectPdf({
+                projectName, team: label, today, author: authorName,
+                items: batch.map((b, i) => ({ no: i + 1, taskName: b.taskName, issue: b.issue, team: teams.length > 1 ? (b.issue.team || undefined) : undefined })),
+            })
+            const r = await shareOrDownloadPdf(blob, pdfFileName(projectName, label, today))
+            setNote(r === 'downloaded' ? 'Đã tải PDF về máy.' : `Đã tạo PDF ${batch.length} lỗi.`)
+        } catch (e) { setErr(e instanceof Error ? e.message : 'Không tạo được PDF.') }
+        finally { setPdfBusy(false) }
+    }
 
     return (
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
@@ -186,7 +216,7 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
                         {photos.length < MAX_PHOTOS && <>
                             <label className="w-24 h-24 rounded-xl border-2 border-dashed border-[#7A1216]/40 bg-white flex flex-col items-center justify-center text-[12px] text-[#7A1216] font-semibold cursor-pointer">
                                 {busyPhoto ? <Loader2 className="w-6 h-6 animate-spin" /> : <><Camera className="w-6 h-6 mb-1" />Chụp</>}
-                                <input type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
+                                <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
                             </label>
                             {photos.length === 0 && <label className="w-24 h-24 rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-[12px] text-slate-500 cursor-pointer">
                                 <ImagePlus className="w-6 h-6 mb-1" />Thư viện
@@ -278,13 +308,18 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
                     {err && <p className="text-sm text-rose-600">{err}</p>}
                 </div>
 
-                <div className="sticky bottom-0 bg-white border-t border-slate-200 p-3 flex gap-2">
+                <div className="sticky bottom-0 bg-white border-t border-slate-200 p-3 space-y-2">
+                    {batch.length > 0 && <button onClick={exportBatch} disabled={pdfBusy || saving} className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
+                        {pdfBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}Xuất 1 PDF cho {batch.length} lỗi vừa chụp
+                    </button>}
+                    <div className="flex gap-2">
                     <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-[#7A1216] text-[#7A1216] text-sm font-bold disabled:opacity-40">
                         Lưu & chụp tiếp
                     </button>
                     <button onClick={() => save(false)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold disabled:opacity-40">
                         {saving ? 'Đang lưu…' : 'Lưu'}
                     </button>
+                    </div>
                 </div>
             </div>
         </div>
