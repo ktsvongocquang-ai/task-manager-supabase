@@ -228,7 +228,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
     return (
         <>
-        {cam && <InAppCamera title="Chụp lỗi" hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+        {cam && <InAppCamera title="Chụp lỗi" reviewNote="Mỗi ảnh có chữ = 1 lỗi. Ảnh để trống (ảnh toàn cảnh) đi kèm lỗi ngay trên nó." hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>

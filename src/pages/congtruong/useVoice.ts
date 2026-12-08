@@ -22,6 +22,11 @@ const getCtor = (): RecCtor | null => {
 }
 
 let sharedIos: Rec | null = null
+/** iPhone (Safari) chỉ trả chữ cho LƯỢT NGHE ĐẦU TIÊN của trang. Đã dùng 1 lượt → các lần sau chuyển sang mic của bàn phím. */
+const iosState = { used: false }
+const markIosUsed = () => { iosState.used = true }
+export const IOS_KEYBOARD_HINT = 'iPhone: bấm 🎤 trên bàn phím để nói (bàn phím đã mở ở ô chữ).'
+export const isIos = () => IS_IOS
 
 /** Bộ nói-ra-chữ dùng chung: nút Nói, máy ảnh trong app… start(cb) gọi cb mỗi câu đã chốt. */
 export function useVoice(onFallback?: () => void) {
@@ -42,6 +47,8 @@ export function useVoice(onFallback?: () => void) {
         cb.current = onText
         const Ctor = getCtor()
         if (!Ctor) { setHint('Máy này chưa nói được trong app. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.'); fb.current?.(); return }
+        if (IS_IOS && iosState.used) { setHint(IOS_KEYBOARD_HINT); fb.current?.(); return }
+        if (IS_IOS) markIosUsed()
         setHint('')
         // iPhone: tạo bộ nghe mới lần 2 thì Safari bật mic nhưng không trả chữ → dùng lại đúng 1 bộ nghe cho cả trang.
         let r: Rec
@@ -138,6 +145,8 @@ export function useDictation() {
     const begin = () => {
         const Ctor = getCtor()
         if (!Ctor) { setHint('Máy này chưa nghe giọng nói trong app — gõ mô tả sau khi bấm Xong.'); return false }
+        if (IS_IOS && iosState.used) { setHint('Đọc mô tả từng ảnh ở bước xem lại (bấm Xong) bằng mic bàn phím.'); return false }
+        if (IS_IOS) markIosUsed()
         const r = new Ctor()
         r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
         r.onresult = e => {
@@ -153,7 +162,9 @@ export function useDictation() {
         r.onend = () => {
             if (rec.current !== r) return
             base.current = full(); cur.current = ''; rec.current = null
-            if (want.current) setTimeout(() => { if (want.current && !rec.current) begin() }, 250)
+            // iPhone không mở lại được lượt nghe thứ 2 → báo để đọc mô tả ở bước xem lại
+            if (want.current && IS_IOS) { setOn(false); setHint('iPhone chỉ nghe được 1 lượt — cứ chụp tiếp, bấm Xong rồi đọc mô tả từng ảnh bằng mic bàn phím.') }
+            else if (want.current) setTimeout(() => { if (want.current && !rec.current) begin() }, 250)
             else setOn(false)
         }
         rec.current = r

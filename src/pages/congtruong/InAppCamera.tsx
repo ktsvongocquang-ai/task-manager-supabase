@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Mic, X } from 'lucide-react'
-import { useDictation } from './useVoice'
+import { isIos, useDictation } from './useVoice'
+import { appendSpoken } from './voiceText'
+import { VoiceButton } from './VoiceInput'
+import { PhotoViewer } from './PhotoViewer'
 import type { Shot } from './cameraSupport'
 
 /**
@@ -18,11 +21,18 @@ interface Props {
     onCancel: () => void
     onUnavailable: () => void
     max?: number
+    /** Dòng gợi ý ở bước xem lại (VD: mỗi ảnh có chữ = 1 lỗi) */
+    reviewNote?: string
 }
 
 const MAX_W = 1600
 
-export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30 }: Props) => {
+export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, reviewNote }: Props) => {
+    /** Chữ đã sửa tay ở bước xem lại (ưu tiên hơn chữ nghe được) */
+    const [edits, setEdits] = useState<Record<string, string>>({})
+    const [review, setReview] = useState(false)
+    const [view, setView] = useState<number | null>(null)
+    const boxes = useRef<Record<string, HTMLTextAreaElement | null>>({})
     const video = useRef<HTMLVideoElement>(null)
     const stream = useRef<MediaStream | null>(null)
     const [ready, setReady] = useState(false)
@@ -70,17 +80,57 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     // Bỏ ảnh: giữ mốc để lời nói của ảnh đó không dồn sang ảnh trước
     const remove = (id: string) => setShots(ss => ss.map(s => s.id === id ? { ...s, gone: true } : s))
 
+    // Bấm Xong → sang bước XEM LẠI: mọi ảnh kèm chữ, sửa/đọc thêm từng ảnh rồi mới dùng
     const finish = async () => {
         setFinishing(true)
         const all = await voice.finish()   // đợi câu cuối được chốt
         const list = shotsRef.current
+        setEdits(ed => { const n = { ...ed }; list.forEach((s, i) => { if (n[s.id] === undefined) n[s.id] = textOf(all, list, i) }); return n })
+        setFinishing(false); setReview(true)
+    }
+    const use = () => {
+        const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
-        onDone(list.map((s, i) => ({ id: s.id, blob: s.blob, url: s.url, text: textOf(all, list, i), gone: s.gone })).filter(s => !s.gone))
+        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (edits[s.id] || '').trim() })))
     }
     const cancel = () => { voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel() }
 
-    const visible = shots.map((s, i) => ({ ...s, text: textOf(voice.text, shots, i) })).filter(s => !s.gone)
+    const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(voice.text, shots, i) })).filter(s => !s.gone)
     const curShot = visible[visible.length - 1]
+
+    if (review) return (
+        <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
+            {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
+            <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
+                <button onClick={() => setReview(false)} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
+                <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
+                <button onClick={cancel} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5 text-slate-600" /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                {reviewNote && <p className="text-[13px] font-semibold text-[#7A1216]">{reviewNote}</p>}
+                {isIos() && <p className="text-[12px] text-slate-500">Ảnh chưa có chữ: chạm vào ô chữ rồi bấm 🎤 trên bàn phím iPhone để đọc.</p>}
+                {visible.map((s, i) => (
+                    <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
+                        <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
+                            <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
+                            <span className="absolute top-1 left-1 text-[11px] font-bold text-white bg-black/60 rounded px-1.5">{i + 1}</span>
+                        </button>
+                        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                            <textarea ref={el => { boxes.current[s.id] = el }} value={edits[s.id] ?? ''} onChange={e => { const v = e.target.value; setEdits(ed => ({ ...ed, [s.id]: v })) }}
+                                rows={3} placeholder="Mô tả ảnh này…" className="w-full flex-1 px-2.5 py-2 border border-slate-200 rounded-lg text-base sm:text-sm resize-none" />
+                            <div className="flex gap-1.5">
+                                <div className="flex-1"><VoiceButton label="Nói" onText={t => setEdits(ed => ({ ...ed, [s.id]: appendSpoken(ed[s.id] || '', t) }))} onFallback={() => boxes.current[s.id]?.focus()} /></div>
+                                <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
+                            </div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+            <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
+                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">Dùng {visible.length} ảnh</button>
+            </div>
+        </div>
+    )
 
     return (
         <div className="fixed inset-0 z-[90] bg-black text-white flex flex-col select-none">
