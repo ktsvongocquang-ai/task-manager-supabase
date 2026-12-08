@@ -153,7 +153,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     <AlertTriangle className="w-6 h-6" />Chụp lỗi
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
-                    <FileText className="w-6 h-6" />Báo cáo
+                    <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
                     {diaryToday && <span className="absolute top-1.5 right-1.5 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" />NK</span>}
                 </button>
             </div>}
@@ -163,15 +163,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
             </div>}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
-                <button onClick={() => canWrite ? setReportOpen(true) : onOpenDiary?.()} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
-                    <div className="text-[11px] text-slate-500">Báo cáo</div>
-                    <div className={`text-sm font-bold flex items-center gap-1 ${diaryToday ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Gửi{quickToday ? ` · ${quickToday} ảnh` : ''}</>}
-                    </div>
-                </button>
             </div>
             {running.length > 0 && view === 'hangmuc' && (
                 <div className="bg-white rounded-xl border border-slate-200">
