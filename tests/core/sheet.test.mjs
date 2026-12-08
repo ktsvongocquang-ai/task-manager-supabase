@@ -68,3 +68,24 @@ test('đoạn Apps Script có link kèm mã kết nối và là JavaScript hợp
   assert.ok(s.includes('/api/v1/sheet/sync?t=' + signSheet(PID)));
   assert.doesNotThrow(() => new Function(s));
 });
+
+test('Apps Script: có cột STT thì dòng TỔNG và dòng nhóm (có ngày từ công thức) không thành hạng mục', () => {
+  const W = 8;
+  const raw = [
+    ['STT', 'MÔ TẢ', 'KHU VỰC', 'BẮT ĐẦU', 'KẾT THÚC', 'NGÀY', 'TIẾN ĐỘ', 'LỖI'],
+    ['', 'TIẾN ĐỘ THI CÔNG TỔNG', '', '26/10/2026', '24/01/2027', '', 0.14],
+    ['I', 'TẦNG TRỆT – SẢNH', '', '26/11/2026', '15/12/2026', '', 0.08],
+    [1, 'Chà bả tầng trệt', 'Tầng 1', '26/11/2026', '02/12/2026', 7, 0.7],
+    ['', '', '', '', '', '', ''],
+    ['XVI', 'PHÁT SINH (gõ việc mới vào đây)'],
+    [1, '', '', '', '', '', 0.5],
+  ].map(r => Array.from({ length: W }, (_, i) => r[i] ?? ''));
+  let sent;
+  const sh = { getDataRange: () => ({ getValues: () => raw }), getLastColumn: () => W, getLastRow: () => raw.length,
+    getRange: () => ({ setValue() { return this; }, setFontWeight() {}, getValues: () => raw.map(() => ['']), setValues() {} }) };
+  const ctx = { SpreadsheetApp: { getActive: () => ({ getSheetByName: () => sh, toast() {} }) },
+    UrlFetchApp: { fetch: (_u, o) => { sent = JSON.parse(o.payload); return { getContentText: () => '{"rows":[]}', getResponseCode: () => 200 }; } },
+    Utilities: {}, Session: {}, ScriptApp: {} };
+  new Function(...Object.keys(ctx), sheetScript(PID) + '\ndqhSync();')(...Object.values(ctx));
+  assert.deepEqual(sent.rows.map(r => [r.name, r.group, r.progress]), [['Chà bả tầng trệt', 'TẦNG TRỆT – SẢNH', 70]]);
+});
