@@ -110,6 +110,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [batch, setBatch] = useState<BatchItem[]>([])
     const [pdfBusy, setPdfBusy] = useState(false)
     const camRef = useRef<HTMLInputElement>(null)
+    const titleRef = useRef<HTMLTextAreaElement>(null)
     // Mở là bật camera luôn
     useEffect(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
 
@@ -227,6 +228,17 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         </>}
                     </div>
 
+                    {/* 2. Nói mô tả ngay sau khi chụp — nút to, như Ghi nhanh */}
+                    <div>
+                        <VoiceButton key={savedCount} big label="Bấm để nói mô tả lỗi" onText={s => setTitle(t => appendSpoken(t, s))} onFallback={() => titleRef.current?.focus()} />
+                        <textarea ref={titleRef} value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="VD: Gạch bộp 2 viên sát cửa"
+                            className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {DEFECT_PHRASES.map(ph => <button key={ph} type="button" onClick={() => setTitle(t => appendSpoken(t, ph.toLowerCase()))}
+                                className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">{ph}</button>)}
+                        </div>
+                    </div>
+
                     {/* 2. Đội (bắt buộc) */}
                     <div>
                         <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Đội chịu trách nhiệm <span className="text-rose-600">*</span></p>
@@ -283,19 +295,6 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         </div>
                     </div>
 
-                    {/* 6. Mô tả (nói bằng mic trên bàn phím) */}
-                    <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                            <p className="text-[12px] font-semibold text-slate-500">Mô tả — chạm chữ có sẵn hoặc bấm Nói</p>
-                            <VoiceButton onText={s => setTitle(t => appendSpoken(t, s))} />
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 mb-1.5">
-                            {DEFECT_PHRASES.map(ph => <button key={ph} type="button" onClick={() => setTitle(t => appendSpoken(t, ph.toLowerCase()))}
-                                className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">{ph}</button>)}
-                        </div>
-                        <textarea value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="VD: Gạch bộp 2 viên sát cửa"
-                            className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
-                    </div>
                     <div className="grid grid-cols-2 gap-2">
                         <label className="text-[12px] font-semibold text-slate-500">Hạn sửa
                             <input type="date" value={due} onChange={e => { setDue(e.target.value); setDueTouched(true) }} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white text-slate-900 font-normal" />

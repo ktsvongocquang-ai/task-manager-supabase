@@ -14,6 +14,8 @@ import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
 import { clientDue, clientSent, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
+import { VoiceButton } from './VoiceInput'
+import { appendSpoken } from './voiceText'
 import { useAuthStore } from '../../store/authStore'
 
 /**
@@ -479,7 +481,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                             </div>
                                         </div>
                                         {editId === i.id && <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
-                                            <textarea autoFocus rows={2} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="Mô tả lỗi: VD Đế âm lệch tim vách 20mm"
+                                            <VoiceButton big label="Bấm để nói mô tả lỗi" onText={sp => setDraft(d => ({ ...d, title: appendSpoken(d.title, sp) }))} />
+                                            <textarea rows={2} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="Mô tả lỗi: VD Đế âm lệch tim vách 20mm"
                                                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />
                                             <div className="grid grid-cols-2 gap-2">
                                                 <input list="dqh-floors" value={draft.floor} onChange={e => setDraft(d => ({ ...d, floor: e.target.value }))} placeholder="Tầng" className="px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm min-w-0" />
