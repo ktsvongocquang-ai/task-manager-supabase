@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { aiConstructionService } from '../../services/aiConstructionService';
+import { looksLikeTimelineTable, parseTimelineTable } from './timelineTable';
 
 export interface ExtractedProjectInfo {
   name: string; ownerName: string; address: string;
@@ -88,7 +89,11 @@ export function ImportQuotationModal({ isOpen, onClose, onGenerate, onCreateProj
     try {
       let tasks: any[] = [];
       let info: ExtractedProjectInfo = { name: '', ownerName: '', address: '', contractValue: 0, budget: 0, startDate: '', handoverDate: '' };
-      if (fileBase64 && fileMime) {
+      if (!fileBase64 && mode !== 'create_project' && looksLikeTimelineTable(text)) {
+        // Bảng dán từ Google Sheets/Excel: đọc thẳng, giữ đúng ngày và % (không qua AI).
+        tasks = parseTimelineTable(text);
+        if (!tasks.length) throw new Error('Không đọc được dòng việc nào trong bảng.');
+      } else if (fileBase64 && fileMime) {
         const result = await aiConstructionService.analyzeFileMultimodal(fileBase64, fileMime);
         tasks = result.tasks; info = result.projectInfo;
       } else {

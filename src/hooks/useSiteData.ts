@@ -266,7 +266,8 @@ export const useSiteData = () => {
           const parsedStart = new Date(t.startDate);
           if (!isNaN(parsedStart.getTime())) {
             startDates[idx] = parsedStart;
-            taskEndDates[idx] = addDaysLocal(parsedStart, (t.days || 1) - 1);
+            const parsedEnd = t.endDate ? new Date(t.endDate) : null;
+            taskEndDates[idx] = parsedEnd && !isNaN(parsedEnd.getTime()) && parsedEnd >= parsedStart ? parsedEnd : addDaysLocal(parsedStart, (t.days || 1) - 1);
             return;
           }
         }
@@ -288,7 +289,7 @@ export const useSiteData = () => {
         category: t.category,
         budget: t.budget,
         days: t.days,
-        status: 'TODO',
+        status: ['TODO', 'DOING', 'DONE'].includes(t.status) ? t.status : 'TODO',
         subcontractor: t.subcontractor || '',
         checklist: (t.checklist || []).map((c: any) =>
           typeof c === 'string'
@@ -299,7 +300,7 @@ export const useSiteData = () => {
         issues: [],
         tags: [],
         spent: 0,
-        progress: 0,
+        progress: typeof t.progress === 'number' ? Math.max(0, Math.min(100, t.progress)) : 0,
         approved: false,
         start_date: fmtDate(startDates[idx]),
         end_date: fmtDate(taskEndDates[idx]),
