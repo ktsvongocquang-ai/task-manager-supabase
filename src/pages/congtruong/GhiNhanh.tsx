@@ -93,7 +93,11 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     const fromCam = (shots: Shot[]) => {
         setCam(false)
         if (!shots.length) return
-        setPhotos(p => { setSel(p.length + shots.length - 1); return [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text }))] })
+        // Đã gõ ghi chú chung trước khi chụp → chuyển sang ảnh đầu chưa có chữ, không để mất
+        const carry = photos.length === 0 ? text.trim() : ''
+        const add = shots.map(x => ({ blob: x.blob, url: x.url, text: x.text }))
+        if (carry) { const k = add.findIndex(a => !a.text.trim()); if (k >= 0) add[k] = { ...add[k], text: carry }; else add[0] = { ...add[0], text: appendSpoken(carry, add[0].text) }; setText('') }
+        setPhotos(p => { setSel(p.length + add.length - 1); return [...p, ...add] })
     }
 
     const taskOpts = useMemo(() => {
@@ -110,7 +114,8 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
         for (const f of list) {
             try {
                 const blob = await compressImageToBlob(f, 1600, 0.82)
-                setPhotos(p => { setSel(p.length); return [...p, { blob, url: URL.createObjectURL(blob), text: '' }] })
+                setPhotos(p => { setSel(p.length); return [...p, { blob, url: URL.createObjectURL(blob), text: p.length === 0 ? text.trim() : '' }] })
+                if (photos.length === 0 && text.trim()) setText('')
             }
             catch { setErr('Không đọc được ảnh, chụp lại giúp.') }
         }
@@ -185,7 +190,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </div>
 
             <div>
-                {photos.length > 1 && <p className="text-[12px] font-semibold text-rose-700 mb-1.5">Đang nói cho ảnh {Math.min(sel, photos.length - 1) + 1}/{photos.length} — chạm ảnh khác để nói tiếp cho ảnh đó</p>}
+                {photos.length > 1 && photos.some(p => !p.text.trim()) && <p className="text-[12px] font-semibold text-rose-700 mb-1.5">Đang nói cho ảnh {Math.min(sel, photos.length - 1) + 1}/{photos.length} — chạm ảnh khác để nói tiếp cho ảnh đó</p>}
                 <VoiceButton key={`${count}-${sel}`} big label={photos.length ? 'Bấm để nói về ảnh này' : 'Bấm để nói'} onText={s => setCurText(t => appendSpoken(t, s))} onFallback={() => textRef.current?.focus()} />
                 <textarea ref={textRef} value={curText} onChange={e => { const v = e.target.value; setCurText(() => v) }} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
                     className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />

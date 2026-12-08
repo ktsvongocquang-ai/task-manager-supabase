@@ -4,7 +4,7 @@ import { isIos, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
 import { VoiceButton } from './VoiceInput'
 import { PhotoViewer } from './PhotoViewer'
-import type { Shot } from './cameraSupport'
+import { groupIndex, type Shot } from './cameraSupport'
 
 /**
  * MÁY ẢNH TRONG APP — chụp và nói ngay trên cùng 1 màn hình.
@@ -21,13 +21,13 @@ interface Props {
     onCancel: () => void
     onUnavailable: () => void
     max?: number
-    /** Dòng gợi ý ở bước xem lại (VD: mỗi ảnh có chữ = 1 lỗi) */
-    reviewNote?: string
+    /** 'loi': mỗi ảnh có chữ = 1 lỗi (ảnh trống đi kèm lỗi bên cạnh); 'note': mỗi ảnh 1 ghi chú */
+    mode?: 'loi' | 'note'
 }
 
 const MAX_W = 1600
 
-export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, reviewNote }: Props) => {
+export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note' }: Props) => {
     /** Chữ đã sửa tay ở bước xem lại (ưu tiên hơn chữ nghe được) */
     const [edits, setEdits] = useState<Record<string, string>>({})
     const [review, setReview] = useState(false)
@@ -43,8 +43,16 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const shotsRef = useRef<(Shot & { start: number; gone?: boolean })[]>([])
     useEffect(() => { shotsRef.current = shots }, [shots])
     const voice = useDictation()
+    // Quay lại từ màn Xem lại ("Chụp thêm"): thẻ video mới → gắn lại luồng camera
+    useEffect(() => {
+        if (!review && video.current && stream.current && video.current.srcObject !== stream.current) {
+            video.current.srcObject = stream.current; video.current.play().catch(() => { /* bỏ qua */ })
+        }
+    }, [review])
+    const strip = useRef<HTMLDivElement>(null)
+    useEffect(() => { strip.current?.scrollTo({ left: strip.current.scrollWidth, behavior: 'smooth' }) }, [shots.length])
     /** Chữ của từng ảnh = đoạn lời nói từ lúc chụp ảnh đó tới lúc chụp ảnh kế tiếp. */
-    const textOf = (all: string, list: { start: number }[], i: number) => all.slice(list[i].start, i + 1 < list.length ? list[i + 1].start : all.length).trim().replace(/^[,.\s]+/, '')
+    const textOf = (list: { start: number }[], i: number) => voice.between(list[i].start, i + 1 < list.length ? list[i + 1].start : null).trim().replace(/^[,.\s]+/, '')
     const unavailable = useRef(onUnavailable)
     useEffect(() => { unavailable.current = onUnavailable }, [onUnavailable])
 
@@ -83,9 +91,9 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     // Bấm Xong → sang bước XEM LẠI: mọi ảnh kèm chữ, sửa/đọc thêm từng ảnh rồi mới dùng
     const finish = async () => {
         setFinishing(true)
-        const all = await voice.finish()   // đợi câu cuối được chốt
+        await voice.finish()   // đợi câu cuối được chốt
         const list = shotsRef.current
-        setEdits(ed => { const n = { ...ed }; list.forEach((s, i) => { if (n[s.id] === undefined) n[s.id] = textOf(all, list, i) }); return n })
+        setEdits(ed => { const n = { ...ed }; list.forEach((s, i) => { if (n[s.id] === undefined) n[s.id] = textOf(list, i) }); return n })
         setFinishing(false); setReview(true)
     }
     const use = () => {
@@ -95,9 +103,12 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     }
     const cancel = () => { voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel() }
 
-    const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(voice.text, shots, i) })).filter(s => !s.gone)
+    const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(shots, i) })).filter(s => !s.gone)
     const curShot = visible[visible.length - 1]
 
+    const gi = groupIndex(visible.map(v => edits[v.id] || ''))
+    const nLoi = visible.length ? Math.max(...gi) + 1 : 0
+    const nKem = visible.length - visible.filter(v => (edits[v.id] || '').trim()).length - (visible.some(v => (edits[v.id] || '').trim()) ? 0 : 1)
     if (review) return (
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
@@ -107,13 +118,12 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 <button onClick={cancel} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5 text-slate-600" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                {reviewNote && <p className="text-[13px] font-semibold text-[#7A1216]">{reviewNote}</p>}
-                {isIos() && <p className="text-[12px] text-slate-500">Ảnh chưa có chữ: chạm vào ô chữ rồi bấm 🎤 trên bàn phím iPhone để đọc.</p>}
+                {isIos() && visible.some(v => !(edits[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: chạm ô chữ → bấm 🎤 trên bàn phím để đọc.</p>}
                 {visible.map((s, i) => (
                     <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
                         <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
-                            <span className="absolute top-1 left-1 text-[11px] font-bold text-white bg-black/60 rounded px-1.5">{i + 1}</span>
+                            <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && !(edits[s.id] || '').trim() ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? ((edits[s.id] || '').trim() ? `Lỗi ${gi[i] + 1}` : `Kèm lỗi ${gi[i] + 1}`) : i + 1}</span>
                         </button>
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                             <textarea ref={el => { boxes.current[s.id] = el }} value={edits[s.id] ?? ''} onChange={e => { const v = e.target.value; setEdits(ed => ({ ...ed, [s.id]: v })) }}
@@ -127,7 +137,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">Dùng {visible.length} ảnh</button>
+                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
     )
@@ -137,9 +147,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2">
                 <button onClick={cancel} className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5" /></button>
                 <div className="flex-1 text-center text-sm font-semibold">{title}{visible.length ? ` · ${visible.length} ảnh` : ''}</div>
-                <button onClick={finish} disabled={!visible.length || finishing} className="h-11 px-4 rounded-full bg-emerald-600 disabled:bg-white/15 disabled:text-white/50 text-sm font-bold flex items-center gap-1">
-                    <Check className="w-4 h-4" />Xong
-                </button>
+                <div className="w-11" />
             </div>
 
             <div className="relative flex-1 overflow-hidden">
@@ -162,22 +170,28 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             </div>
 
             <div className="px-3 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] bg-black">
-                {visible.length > 0 && <div className="flex gap-2 overflow-x-auto mb-3">
+                {visible.length > 0 && <div ref={strip} className="flex gap-2 overflow-x-auto mb-3">
                     {visible.map((s, i) => (
                         <div key={s.id} className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 ${s.id === curShot?.id ? 'border-rose-500' : 'border-white/20'}`}>
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
                             {s.text && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[9px] leading-tight px-0.5 line-clamp-2">{s.text}</span>}
-                            <button onClick={e => { e.stopPropagation(); remove(s.id) }} className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-3 h-3" /></button>
+                            <button onClick={e => { e.stopPropagation(); remove(s.id) }} className="absolute top-0 right-0 w-7 h-7 rounded-bl-lg bg-black/70 flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-4 h-4" /></button>
                         </div>
                     ))}
                 </div>}
-                <div className="flex items-center justify-center">
+                <div className="grid grid-cols-3 items-center">
+                    <div />
                     <button onClick={shoot} disabled={!ready || visible.length >= max || finishing} aria-label="Chụp"
-                        className="w-20 h-20 rounded-full border-4 border-white flex items-center justify-center disabled:opacity-40 active:scale-95 transition">
+                        className="justify-self-center w-20 h-20 rounded-full border-4 border-white flex items-center justify-center disabled:opacity-40 active:scale-95 transition">
                         <span className="w-16 h-16 rounded-full bg-white" />
                     </button>
+                    <div className="flex justify-end">
+                        <button onClick={finish} disabled={!visible.length || finishing} className="h-14 px-4 whitespace-nowrap rounded-2xl bg-emerald-600 disabled:bg-white/15 disabled:text-white/40 text-base font-bold flex items-center gap-1.5">
+                            <Check className="w-5 h-5" />Xong{visible.length ? ` (${visible.length})` : ''}
+                        </button>
+                    </div>
                 </div>
-                <p className="mt-2 text-center text-[11px] text-white/50">Mic nghe liên tục: chụp → nói → chụp tiếp → nói. Bấm Xong khi hết.</p>
+                <p className="mt-2 text-center text-[13px] text-white/80">Mic nghe liên tục: chụp → nói → chụp tiếp → nói. Bấm Xong khi hết.</p>
             </div>
         </div>
     )

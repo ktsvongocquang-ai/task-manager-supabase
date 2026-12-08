@@ -136,6 +136,10 @@ export function useDictation() {
     const want = useRef(false)
     const base = useRef('')       // chữ của các phiên trước (đã chốt)
     const cur = useRef('')        // chữ của phiên đang chạy
+    // Đoạn kết quả (Android/Chrome: mỗi câu 1 đoạn) — đánh mốc theo đoạn để câu đang nghe dở lúc bấm chụp vẫn thuộc ảnh trước,
+    // máy sửa lại câu cũng không làm chữ dồn sang ảnh khác. iPhone dồn cả lời vào 1 đoạn → đánh mốc theo ký tự.
+    const baseSegs = useRef<string[]>([])
+    const curSegs = useRef<string[]>([])
     const [text, setText] = useState('')
     const [on, setOn] = useState(false)
     const [hint, setHint] = useState('')
@@ -153,6 +157,7 @@ export function useDictation() {
             if (rec.current !== r) return
             const list: string[] = []
             for (let i = 0; i < e.results.length; i++) list.push(e.results[i][0].transcript)
+            curSegs.current = list
             cur.current = joinResults(list)
             setText(full())
         }
@@ -162,6 +167,7 @@ export function useDictation() {
         r.onend = () => {
             if (rec.current !== r) return
             base.current = full(); cur.current = ''; rec.current = null
+            baseSegs.current = [...baseSegs.current, ...curSegs.current]; curSegs.current = []
             // iPhone không mở lại được lượt nghe thứ 2 → báo để đọc mô tả ở bước xem lại
             if (want.current && IS_IOS) { setOn(false); setHint('iPhone chỉ nghe được 1 lượt — cứ chụp tiếp, bấm Xong rồi đọc mô tả từng ảnh bằng mic bàn phím.') }
             else if (want.current) setTimeout(() => { if (want.current && !rec.current) begin() }, 250)
@@ -175,8 +181,12 @@ export function useDictation() {
     const mark = (): number => {
         want.current = true
         if (!rec.current) begin()
-        return full().length
+        return IS_IOS ? full().length : baseSegs.current.length + curSegs.current.length
     }
+    /** Chữ giữa 2 mốc (mốc sau = null: tới hết). */
+    const between = (a: number, b: number | null): string => IS_IOS
+        ? full().slice(a, b ?? undefined)
+        : [...baseSegs.current, ...curSegs.current].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
     /** Dừng nghe, chờ câu cuối được chốt rồi trả toàn bộ chữ. */
     const finish = (): Promise<string> => new Promise(res => {
         want.current = false
@@ -189,5 +199,5 @@ export function useDictation() {
     })
     const cancel = () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null; setOn(false) }
     useEffect(() => () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } }, [])
-    return { text, on, hint, mark, finish, cancel }
+    return { text, on, hint, mark, finish, cancel, between }
 }

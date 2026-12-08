@@ -12,7 +12,7 @@ import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { saveIssue } from './issueStore'
 import { VoiceButton } from './VoiceInput'
 import { InAppCamera } from './InAppCamera'
-import { canUseInAppCamera, type Shot } from './cameraSupport'
+import { canUseInAppCamera, groupIndex, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 
 const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở ron', 'Sai kích thước', 'Trầy xước', 'Thấm', 'Bẩn – chưa vệ sinh', 'Thiếu chi tiết']
@@ -113,6 +113,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [note, setNote] = useState('')
     const [batch, setBatch] = useState<BatchItem[]>([])
     const [pdfBusy, setPdfBusy] = useState(false)
+    const [doneView, setDoneView] = useState(false)
     const camRef = useRef<HTMLInputElement>(null)
     const titleRef = useRef<HTMLTextAreaElement>(null)
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
@@ -163,11 +164,13 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
     /** Ảnh chụp bằng máy ảnh trong app có lời nói riêng: mỗi ảnh có lời = 1 lỗi; ảnh không nói gì đi kèm lỗi ngay trước nó. */
     const groups = useMemo(() => {
+        const idx = groupIndex(photos.map(p => p.text || ''))
         const g: { photos: LocalPhoto[]; text: string }[] = []
-        for (const p of photos) {
-            if ((p.text || '').trim() || !g.length) g.push({ photos: [p], text: (p.text || '').trim() })
-            else g[g.length - 1].photos.push(p)
-        }
+        photos.forEach((p, i) => {
+            if (!g[idx[i]]) g[idx[i]] = { photos: [], text: '' }
+            g[idx[i]].photos.push(p)
+            if ((p.text || '').trim() && !g[idx[i]].text) g[idx[i]].text = (p.text || '').trim()
+        })
         return g
     }, [photos])
 
@@ -176,7 +179,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
         const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
-        if (groups.some(g => !titleOf(g))) { setErr('Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
+        const missing = groups.findIndex(g => !titleOf(g))
+        if (missing >= 0) { setErr(groups.length > 1 ? `Lỗi ${missing + 1} chưa có mô tả — bấm Nói hoặc chạm chữ có sẵn (Bộp, Nứt…).` : 'Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
         setSaving(true); setErr(''); setNote('')
         let nextBatch = [...batch]
         let status: 'sent' | 'queued' = 'sent'
@@ -205,6 +209,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         setTitle(''); setCause(''); setSavedCount(n => n + groups.length)
         setNote(keepGoing ? (status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : `Đã lưu ${groups.length > 1 ? groups.length + ' lỗi' : ''}. Chụp lỗi tiếp theo.`) : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
         if (keepGoing) setTimeout(openCam, 50)
+        else { setNote(''); setDoneView(true) }
     }
 
     const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); batch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose() }
@@ -228,7 +233,29 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
     return (
         <>
-        {cam && <InAppCamera title="Chụp lỗi" reviewNote="Mỗi ảnh có chữ = 1 lỗi. Ảnh để trống (ảnh toàn cảnh) đi kèm lỗi ngay trên nó." hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+        {doneView && <div className="fixed inset-0 z-[75] bg-black/50 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 pb-[max(env(safe-area-inset-bottom),16px)] space-y-3">
+                <div className="text-lg font-bold text-slate-900">Đã lưu {batch.length} lỗi{team ? ` – ${team}` : ''}</div>
+                <div className="max-h-[40vh] overflow-y-auto space-y-1.5">
+                    {batch.map(b => <div key={b.issue.id} className="flex items-center gap-2 text-sm">
+                        {b.urls[0] && <img src={b.urls[0]} alt="" className="w-10 h-10 rounded object-cover shrink-0" />}
+                        <span className="text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5">{defectCode(b.issue.id)}</span>
+                        <span className="flex-1 min-w-0 truncate text-slate-800">{b.issue.title}</span>
+                        {b.urls.length > 1 && <span className="text-[11px] text-slate-500">{b.urls.length} ảnh</span>}
+                    </div>)}
+                </div>
+                {err && <p className="text-sm text-rose-600">{err}</p>}
+                {note && <p className="text-sm text-emerald-700">{note}</p>}
+                <button onClick={exportBatch} disabled={pdfBusy} className="w-full py-4 rounded-xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {pdfBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}Gửi PDF {batch.length} lỗi cho đội
+                </button>
+                <div className="flex gap-2">
+                    <button onClick={() => { setDoneView(false); setNote(''); openCam() }} className="flex-1 py-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800">Chụp tiếp</button>
+                    <button onClick={close} className="flex-1 py-3 rounded-xl bg-slate-900 text-white text-sm font-semibold">Xong</button>
+                </div>
+            </div>
+        </div>}
+        {cam && <InAppCamera title="Chụp lỗi" mode="loi" hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
@@ -240,7 +267,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 <div className="p-4 space-y-4">
                     {note && <p className="text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">{note}</p>}
                     {/* 1. Ảnh */}
-                    {groups.length > 1 && <p className="text-[13px] font-semibold text-[#7A1216]">Sẽ lưu thành {groups.length} lỗi — mỗi ảnh có lời nói là 1 lỗi, ảnh không nói đi kèm lỗi trước nó.</p>}
+                    {groups.length > 1 && <p className="text-[13px] font-semibold text-[#7A1216]">Sẽ lưu thành {groups.length} lỗi ({photos.length} ảnh) — ảnh không có chữ đi kèm lỗi bên cạnh.</p>}
                     <div className="flex gap-2 flex-wrap">
                         {photos.map((p, i) => (
                             <div key={p.url} className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200">
