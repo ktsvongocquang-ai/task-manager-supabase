@@ -4,6 +4,8 @@ import { uploadFile } from '../../utils/uploadUtils'
 import { isNetworkError } from '../../services/offlineQueue'
 import { noteText } from './reportText'
 
+const extOf = (b: Blob) => (b.type.includes('jpeg') ? 'jpg' : b.type.includes('png') ? 'png' : 'webp')
+
 /**
  * GHI NHANH TRONG NGÀY (ảnh + 1 câu nói) → 1 dòng daily_logs entry_mode='photo'.
  * Cuối ngày "Gom báo cáo" ráp các dòng này thành nhật ký đầy đủ.
@@ -32,7 +34,7 @@ export async function pendingNotes(projectId?: string): Promise<Pending[]> {
 async function sendOne(n: QuickNote, blobs: Blob[]): Promise<string | null> {
     const urls: string[] = []
     for (const b of blobs) {
-        const url = await uploadFile(b, 'project-media', `nhat-ky/${n.projectId}/nhanh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.webp`)
+        const url = await uploadFile(b, 'project-media', `nhat-ky/${n.projectId}/nhanh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${extOf(b)}`)
         if (!url) return 'network: tải ảnh không được'
         urls.push(url)
     }
@@ -46,32 +48,37 @@ async function sendOne(n: QuickNote, blobs: Blob[]): Promise<string | null> {
 
 export type NoteSaveResult = { status: 'sent' } | { status: 'queued' } | { status: 'error'; error: string }
 
+/**
+ * Lưu "ghi trước, gửi sau": cất ngay vào máy (IndexedDB, ~vài chục ms) rồi gửi nền —
+ * người dùng chụp liên tục 20 tấm không phải chờ mạng sau mỗi tấm. Máy không lưu tạm được (chế độ riêng tư…)
+ * thì mới gửi thẳng và chờ.
+ */
 export async function saveQuickNote(n: QuickNote, blobs: Blob[]): Promise<NoteSaveResult> {
-    if (navigator.onLine) {
-        try {
-            const err = await sendOne(n, blobs)
-            if (!err) return { status: 'sent' }
-            if (!isNetworkError(err) && !/network/i.test(err)) return { status: 'error', error: err }
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e)
-            if (!/network/i.test(msg) && !isNetworkError(msg)) return { status: 'error', error: msg }
-        }
-    }
     try {
         await (await db()).put('pending', { ...n, blobs, attempts: 0 } satisfies Pending)
         emit()
-        return { status: 'queued' }
-    } catch (e) {
-        return { status: 'error', error: 'Mất sóng và máy không lưu tạm được: ' + (e instanceof Error ? e.message : String(e)) }
+        void flushNotes().then(sent => { if (sent) listeners.forEach(l => l()) })
+        return { status: navigator.onLine ? 'sent' : 'queued' }
+    } catch {
+        try {
+            const err = await sendOne(n, blobs)
+            return err ? { status: 'error', error: err } : { status: 'sent' }
+        } catch (e) {
+            return { status: 'error', error: e instanceof Error ? e.message : String(e) }
+        }
     }
 }
 
 let flushing = false
+let again = false
 export async function flushNotes(): Promise<number> {
-    if (flushing || !navigator.onLine) return 0
+    if (!navigator.onLine) return 0
+    if (flushing) { again = true; return 0 }
     flushing = true
     let sent = 0
     try {
+        do {
+        again = false
         for (const p of await pendingNotes()) {
             const { blobs, attempts, error: _e, ...n } = p
             void _e
@@ -80,8 +87,9 @@ export async function flushNotes(): Promise<number> {
             const d = await db()
             if (!err) { await d.delete('pending', p.id); sent++; continue }
             await d.put('pending', { ...p, attempts: attempts + 1, error: err })
-            if (isNetworkError(err) || /network/i.test(err)) break
+            if (isNetworkError(err) || /network/i.test(err)) { again = false; break }
         }
+        } while (again)
     } finally { flushing = false; emit() }
     return sent
 }

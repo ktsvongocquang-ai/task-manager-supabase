@@ -113,7 +113,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
         photos.forEach(p => URL.revokeObjectURL(p.url))
         if (!keepGoing) { onClose(); return }
         setPhotos([]); setText(''); setTag(''); setCount(c => c + 1)
-        setNote(res.status === 'queued' ? 'Đã lưu trên máy (mất sóng), có sóng tự gửi.' : 'Đã lưu. Chụp tiếp.')
+        setNote(res.status === 'queued' ? 'Đã lưu trên máy (mất sóng), có sóng tự gửi.' : 'Đã lưu, đang gửi nền. Chụp tiếp.')
         setTimeout(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, 50)
     }
     const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); onClose() }
@@ -146,7 +146,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </div>
 
             <div>
-                <VoiceButton big label="Bấm để nói" onText={s => setText(t => appendSpoken(t, s))} />
+                <VoiceButton key={count} big label="Bấm để nói" onText={s => setText(t => appendSpoken(t, s))} />
                 <textarea value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
                     className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
             </div>

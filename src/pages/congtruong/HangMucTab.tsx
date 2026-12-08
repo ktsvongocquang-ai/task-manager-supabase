@@ -168,7 +168,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     <Send className="w-4 h-4 shrink-0" /><span className="flex-1">Chưa gửi chủ nhà {SESSION_LABEL[due]} — bấm để gửi (chữ + ảnh).</span>
                 </button>) : null })()}
             {pendingNote > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
-                <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pendingNote} ghi nhanh — có sóng app tự gửi.
+                <CloudOff className="w-4 h-4 shrink-0" />Đang gửi {pendingNote} ghi nhanh lên máy chủ{typeof navigator !== 'undefined' && !navigator.onLine ? ' — mất sóng, có sóng app tự gửi' : '…'}
             </div>}
             {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
@@ -244,7 +244,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId}
                     onClose={() => setQuickOpen(false)}
                     onSwitchToIssue={() => { setQuickOpen(false); setCapture(null) }}
-                    onSaved={status => { if (status === 'sent') loadExtra(); setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã ghi nhanh.') }} />
+                    onSaved={status => setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu.')} />
             )}
             {reportOpen && (
                 <DayReport projectId={projectId} projectName={projectName} authorName={authorName} engineerId={engineerId}

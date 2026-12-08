@@ -21,8 +21,10 @@ export const compressImage = async (file: File | Blob, maxWidth = 2048, quality 
         if (!ctx) return reject('No canvas context');
 
         ctx.drawImage(img, 0, 0, width, height);
-        // Compress to webp for maximum space saving
-        const dataUrl = canvas.toDataURL('image/webp', quality);
+        // Ưu tiên WebP cho nhẹ. Trình duyệt không mã hoá được WebP (một số bản Safari/iPhone) sẽ trả về PNG
+        // nặng gấp 5–10 lần → khi đó dùng JPEG.
+        let dataUrl = canvas.toDataURL('image/webp', quality);
+        if (!dataUrl.startsWith('data:image/webp')) dataUrl = canvas.toDataURL('image/jpeg', quality);
         resolve(dataUrl);
       };
       img.onerror = reject;

@@ -77,7 +77,7 @@ export const onQueueChange = (cb: () => void) => { window.addEventListener(EVT, 
 async function uploadAll(projectId: string, blobs: Blob[]): Promise<string[]> {
     const urls: string[] = []
     for (const b of blobs) {
-        const url = await uploadFile(b, 'project-media', `hang-muc/${projectId}/loi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.webp`)
+        const url = await uploadFile(b, 'project-media', `hang-muc/${projectId}/loi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${b.type.includes('jpeg') ? 'jpg' : b.type.includes('png') ? 'png' : 'webp'}`)
         if (!url) throw new Error('network: tải ảnh không được')
         urls.push(url)
     }
