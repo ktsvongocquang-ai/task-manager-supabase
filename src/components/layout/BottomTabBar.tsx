@@ -2,12 +2,13 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { bottomTabs, workspaceOfPath, workspacesFor, isNavActive } from '../../utils/workspaces';
+import { navRole } from '../../utils/permissions';
 
 export const BottomTabBar = () => {
     const { profile } = useAuthStore();
     useAuthStore(state => state.systemPermissions); // re-render khi đổi quyền
     const loc = useLocation();
-    const role = profile?.role?.trim() || '';
+    const role = navRole(profile);
     if (!workspacesFor(role).length) return null;
     if (loc.pathname.startsWith('/cong-truong')) return null; // Công trường có thanh riêng (Trang chủ · Nhật ký · + · Tiến độ · Trạm GS)
     const ws = workspaceOfPath(loc.pathname, role);

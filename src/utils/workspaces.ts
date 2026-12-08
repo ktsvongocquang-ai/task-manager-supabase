@@ -34,6 +34,7 @@ export function workspacesFor(role?: string | null): WorkspaceId[] {
         case 'Quản lý thiết kế':
             return ['design', 'construction']
         case 'Giám Sát':
+        case 'Giám sát ngoài':
         case 'Quản lý thi công':
             return ['construction']
         case 'Khách hàng':
@@ -54,7 +55,7 @@ export function workspaceOfPath(pathname: string, role?: string | null): Workspa
 /** Trang mở ra khi chọn khu. */
 export function workspaceHome(ws: WorkspaceId, role?: string | null): string {
     const r = (role || '').trim()
-    if (ws === 'construction') return r === 'Giám Sát' || r === 'Quản lý thi công' ? SITE : ct('DASHBOARD')
+    if (ws === 'construction') return r === 'Giám Sát' || r === 'Giám sát ngoài' || r === 'Quản lý thi công' ? SITE : ct('DASHBOARD')
     if (r === 'Admin' || r === 'Quản lý thiết kế') return '/dieu-hanh'
     if (r === 'Sale' || r === 'Marketing') return '/kanban'
     return '/mytasks'
@@ -66,6 +67,10 @@ export function bottomTabs(ws: WorkspaceId, role?: string | null): NavItem[] {
     const account: NavItem = { label: 'Tài khoản', to: r === 'Admin' ? '/users' : '/profile', icon: User }
     if (ws === 'construction') {
         // Bản gọn thi công: giám sát chỉ cần Công trường (Hạng mục · Nhật ký · Nghiệm thu) + Trạm GS.
+        if (r === 'Giám sát ngoài') return [
+            { label: 'Công trường', to: SITE, icon: Building2 },
+            { label: 'Tài khoản', to: '/profile', icon: User },
+        ]
         if (r === 'Giám Sát') return [
             { label: 'Công trường', to: SITE, icon: Building2 },
             { label: 'Trạm GS', to: STATION, icon: HardHat },
@@ -115,6 +120,11 @@ export function quickActions(ws: WorkspaceId, role?: string | null): QuickAction
             { label: 'Báo sự cố', to: ct('STATION', '&do=GS-06'), icon: AlertTriangle, hint: 'GS-06', tone: 'text-amber-700 bg-amber-50' },
             { label: 'Báo thiếu vật tư', to: ct('STATION', '&do=materials'), icon: Package, tone: 'text-orange-700 bg-orange-50' },
             { label: 'Giao việc cho tổ', to: ct('STATION', '&do=task'), icon: PlusCircle, hint: 'GS-04', tone: 'text-indigo-700 bg-indigo-50' },
+        ]
+        if (r === 'Giám sát ngoài') return [
+            { label: 'Hạng mục & lỗi', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Ghi nhanh, chụp lỗi, báo cáo', tone: 'text-slate-800 bg-slate-100' },
+            { label: 'Tiến độ', to: SITE + '?do=progress', icon: CalendarDays, tone: 'text-rose-700 bg-rose-50' },
+            { label: 'Nghiệm thu', to: SITE + '?do=acceptance', icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
         ]
         if (r === 'Giám Sát') return [
             { label: 'Hạng mục & lỗi', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Tiến độ, lỗi, công, chi phí', tone: 'text-slate-800 bg-slate-100' },

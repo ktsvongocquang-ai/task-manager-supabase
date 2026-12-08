@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { addDays, subDays, format } from 'date-fns'
-import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Home, LayoutGrid, LayoutDashboard, Search, Users, CalendarDays, X, HardHat, ChevronRight, ExternalLink, ListChecks } from 'lucide-react'
+import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Home, LayoutGrid, LayoutDashboard, Search, Users, CalendarDays, X, HardHat, ChevronRight, ExternalLink, ListChecks, TrendingUp } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useSiteData } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
@@ -15,6 +15,8 @@ import { RemindersTab } from './RemindersTab'
 import { HangMucTab } from './HangMucTab'
 // Hồ sơ thiết kế (bản vẽ, ghim lỗi) vẫn ở app sdqh — mở bằng liên kết ngoài.
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
+
+import { isExternalSupervisor } from '../../utils/permissions'
 
 const CAN_MANAGE_ROLES = new Set(['Admin', 'Quản lý thi công', 'Quản lý thiết kế'])
 // Các vai trò chỉ xem được dự án được giao (bảng construction_project_members) — Admin xem toàn bộ.
@@ -107,10 +109,13 @@ export const SiteHome = () => {
     // được phép xem (mảng rỗng) — tuyệt đối không fallback về "toàn bộ projects", nếu không sẽ có
     // 1 khoảng hở (trước khi fetch xong) hiện lộ hết dự án và có thể bị auto-select nhầm.
     // Chưa được gán dự án nào (bảng thành viên trống) -> tạm thấy mọi công trình, kèm nhắc Admin gán.
+    // Giám sát NGOÀI (không phải nhân sự DQH): chưa được gán thì KHÔNG thấy công trình nào, và chỉ có bản gọn
+    // Hạng mục · Tiến độ · Nghiệm thu (không Trang chủ, Nhật ký đầy đủ, Nhắc việc, Trạm GS, Hồ sơ thiết kế nội bộ).
+    const external = isExternalSupervisor(profile)
     const noAssignment = isRestrictedRole && !!assignedProjectIds && assignedProjectIds.length === 0
     const visibleProjects = useMemo(() => isRestrictedRole
-        ? (assignedProjectIds ? (assignedProjectIds.length ? projects.filter(p => assignedProjectIds.includes(p.id)) : projects) : [])
-        : projects, [isRestrictedRole, assignedProjectIds, projects])
+        ? (assignedProjectIds ? (assignedProjectIds.length ? projects.filter(p => assignedProjectIds.includes(p.id)) : (external ? [] : projects)) : [])
+        : projects, [isRestrictedRole, assignedProjectIds, projects, external])
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
 
     useEffect(() => {
@@ -343,6 +348,7 @@ export const SiteHome = () => {
     const doAction = searchParams.get('do')
     useEffect(() => {
         if (!doAction || !selectedProjectId) return
+        if (external && !['hangmuc', 'progress', 'acceptance'].includes(doAction)) { setTab('hangmuc'); const n = new URLSearchParams(searchParams); n.delete('do'); setSearchParams(n, { replace: true }); return }
         if (doAction === 'diary' || doAction === 'photo' || doAction === 'note') openQuickAction(doAction === 'diary' ? 'full' : doAction)
         else if (doAction === 'plan') openPlanOverview()
         else if (doAction === 'reminders') { setRemindersScope('project'); setTab('reminders') }
@@ -423,10 +429,12 @@ export const SiteHome = () => {
                 </div>
 
                 {noAssignment && (
-                    <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Bạn chưa được gán công trình nào — tạm hiện tất cả. Nhờ Admin gán (nút 👥) để chỉ thấy công trình của mình.</p>
+                    <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">{external
+                        ? 'Bạn chưa được giao công trình nào. Liên hệ DQH để được giao.'
+                        : 'Bạn chưa được gán công trình nào — tạm hiện tất cả. Nhờ Admin gán (nút 👥) để chỉ thấy công trình của mình.'}</p>
                 )}
                 {/* Bản gọn: lối tắt + Trạm GS chỉ hiện ở mục "Khác" (Trang chủ), không chiếm chỗ trên Bảng hạng mục. */}
-                {!showOverview && selectedProjectId && tab === null && (
+                {!showOverview && selectedProjectId && tab === null && !external && (
                     <>
                         <p className="text-xs text-slate-500 mb-3">{totalRecords} bản ghi</p>
                         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -520,22 +528,23 @@ export const SiteHome = () => {
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'hangmuc' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Hạng mục
                         </button>
-                        <button onClick={() => setTab(null)}
+                        {!external && <button onClick={() => setTab(null)}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === null ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Trang chủ
-                        </button>
+                        </button>}
                         <button onClick={() => setTab('progress')}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'progress' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Tiến độ
                         </button>
-                        <button onClick={openDiaryList}
+                        {!external && <button onClick={openDiaryList}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'diary' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Nhật ký thi công
-                        </button>
+                        </button>}
                         <button onClick={() => setTab('acceptance')}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'acceptance' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Nghiệm thu
                         </button>
+                        {!external && <>
                         <button onClick={() => { setRemindersScope('project'); setTab('reminders') }}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'reminders' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
                             Nhắc việc
@@ -548,9 +557,10 @@ export const SiteHome = () => {
                             className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-700 shrink-0">
                             <LayoutGrid size={14} /> Hồ sơ thiết kế <ExternalLink size={12} />
                         </a>
+                        </>}
                     </div>
 
-                    {tab === null && (
+                    {tab === null && !external && (
                         <div>
                             <p className="text-xs font-bold text-slate-500 uppercase mb-2 mt-4">Hoạt động gần đây</p>
                             <div className="space-y-2">
@@ -587,7 +597,7 @@ export const SiteHome = () => {
                                 canWrite={!!profile}
                                 canSeeMoney={canManage}
                                 onRefreshTask={refreshTask}
-                                onOpenDiary={() => { setDiaryInitialMode('full'); setTab('diary'); setDiaryFormKey(k => k + 1) }}
+                                onOpenDiary={external ? undefined : () => { setDiaryInitialMode('full'); setTab('diary'); setDiaryFormKey(k => k + 1) }}
                             />
                         </div>
                     )}
@@ -912,6 +922,12 @@ export const SiteHome = () => {
                             <ListChecks size={20} />
                             <span className="text-[11px] font-medium">Hạng mục</span>
                         </button>
+                        {external ? (
+                            <button onClick={() => setTab('progress')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'progress' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+                                <TrendingUp size={20} />
+                                <span className="text-[11px] font-medium">Tiến độ</span>
+                            </button>
+                        ) : <>
                         <button onClick={openDiaryList} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'diary' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
                             <FileText size={20} />
                             <span className="text-[11px] font-medium">Nhật ký</span>
@@ -920,14 +936,15 @@ export const SiteHome = () => {
                             className="w-12 h-12 -mt-4 rounded-full bg-[#7A1216] flex items-center justify-center shadow-lg shadow-black/30 active:scale-90 transition-transform">
                             <Plus size={22} className="text-white" />
                         </button>
+                        </>}
                         <button onClick={() => setTab('acceptance')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'acceptance' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
                             <ClipboardCheck size={20} />
                             <span className="text-[11px] font-medium">Nghiệm thu</span>
                         </button>
-                        <button onClick={() => setTab(null)} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === null ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+{!external && <button onClick={() => setTab(null)} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === null ? 'text-[#7A1216]' : 'text-slate-500'}`}>
                             <Home size={20} />
                             <span className="text-[11px] font-medium">Khác</span>
-                        </button>
+                        </button>}
                     </div>
                 </div>
             )}

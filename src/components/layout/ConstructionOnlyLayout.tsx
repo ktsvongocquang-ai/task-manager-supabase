@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isExternalSupervisor, navRole } from '../../utils/permissions'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { BottomTabBar } from './BottomTabBar'
 import { Outlet, useNavigate } from 'react-router-dom'
@@ -109,19 +110,19 @@ export const ConstructionOnlyLayout = () => {
                             </div>
                         </div>
                     ) : (
-                        <WorkspaceSwitcher role={profile?.role} className="min-w-0" />
+                        <WorkspaceSwitcher role={navRole(profile)} className="min-w-0" />
                     )}
 
                     {/* Right: User + actions */}
                     <div className="flex items-center gap-2 shrink-0">
-                        {/* Training Hub */}
-                        <button
+                        {/* Training Hub — giám sát ngoài không cần */}
+                        {!isExternalSupervisor(profile) && <button
                             onClick={() => navigate('/training')}
                             className="w-9 h-9 flex items-center justify-center rounded-xl bg-purple-50 text-purple-600 hover:bg-purple-100 active:scale-95 transition-all"
                             title="Đào tạo & Thư viện"
                         >
                             <BookOpen size={16} />
-                        </button>
+                        </button>}
 
                         {/* Refresh */}
                         <button

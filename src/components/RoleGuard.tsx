@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
-import { canAccessRoute, getDefaultRoute } from '../utils/permissions'
+import { canAccessRoute, externalCanAccess, getDefaultRoute, isExternalSupervisor } from '../utils/permissions'
 
 interface RoleGuardProps {
     children: React.ReactNode
@@ -19,6 +19,10 @@ export const RoleGuard = ({ children }: RoleGuardProps) => {
     }
 
     if (!profile) return <Navigate to="/login" replace />
+
+    if (isExternalSupervisor(profile)) {
+        return externalCanAccess(location.pathname) ? <>{children}</> : <Navigate to="/cong-truong" replace />
+    }
 
     const role = profile.role
     if (!canAccessRoute(role, location.pathname)) {

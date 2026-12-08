@@ -69,3 +69,17 @@ export const getConstructionUserRole = (role?: string | null): UserRole => {
     if (role === 'Khách hàng')      return 'HOMEOWNER'
     return 'MANAGER'
 }
+
+/**
+ * GIÁM SÁT NGOÀI (thuê ngoài, không phải nhân sự DQH): vai trò "Giám Sát" + chức danh có chữ "ngoài" / "CTV" /
+ * "cộng tác" / "freelance" (Admin gõ ở ô Chức danh khi tạo tài khoản). Chỉ thấy màn Công trường bản gọn:
+ * Hạng mục (Ghi nhanh · Chụp lỗi · Báo cáo) · Tiến độ · Nghiệm thu. Không Trạm GS, Đào tạo, Nhắc việc, Trang chủ.
+ */
+export const EXTERNAL_SUPERVISOR = 'Giám sát ngoài'
+export const isExternalSupervisor = (p?: { role?: string | null; position?: string | null } | null): boolean =>
+    (p?.role || '').trim() === 'Giám Sát' && /ngoài|ngoai|ctv|cộng tác|cong tac|freelance/i.test(p?.position || '')
+/** Vai trò dùng cho thanh điều hướng: giám sát ngoài có bộ nút riêng. */
+export const navRole = (p?: { role?: string | null; position?: string | null } | null): string =>
+    isExternalSupervisor(p) ? EXTERNAL_SUPERVISOR : (p?.role || '').trim()
+/** Trang giám sát ngoài được vào. */
+export const externalCanAccess = (path: string) => path.startsWith('/cong-truong') || path.startsWith('/profile')

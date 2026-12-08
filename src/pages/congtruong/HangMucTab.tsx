@@ -33,7 +33,8 @@ interface Props {
     /** Tải lại 1 hạng mục sau khi ghi (đọc-gộp-ghi nên không giữ bản cũ trên máy). */
     onRefreshTask: (taskId: string) => Promise<void> | void
     /** Mở form viết nhật ký mới. */
-    onOpenDiary: () => void
+    /** Bỏ trống = không có form nhật ký đầy đủ (giám sát ngoài). */
+    onOpenDiary?: () => void
 }
 
 type Filter = 'issue' | 'running' | 'all'
@@ -161,7 +162,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             <div className="grid grid-cols-3 gap-2">
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
-                <button onClick={() => canWrite ? setReportOpen(true) : onOpenDiary()} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
+                <button onClick={() => canWrite ? setReportOpen(true) : onOpenDiary?.()} className={`rounded-xl border px-2.5 py-2.5 text-left ${diaryToday ? 'bg-white border-slate-200' : 'bg-rose-50 border-rose-200'}`}>
                     <div className="text-[11px] text-slate-500">Báo cáo</div>
                     <div className={`text-sm font-bold flex items-center gap-1 ${diaryToday ? 'text-emerald-700' : 'text-rose-700'}`}>
                         {diaryToday ? <><CheckCircle2 className="w-4 h-4" />Đã gửi</> : <><FileText className="w-4 h-4" />Gửi{quickToday ? ` · ${quickToday} ảnh` : ''}</>}
@@ -236,7 +237,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <DayReport projectId={projectId} projectName={projectName} authorName={authorName} engineerId={engineerId}
                     tasks={tasks} logs={dayLogs}
                     onSaved={loadExtra}
-                    onOpenFullDiary={() => { setReportOpen(false); onOpenDiary() }}
+                    onOpenFullDiary={onOpenDiary ? () => { setReportOpen(false); onOpenDiary() } : undefined}
                     onClose={() => setReportOpen(false)} />
             )}
 
