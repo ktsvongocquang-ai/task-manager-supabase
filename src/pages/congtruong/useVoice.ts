@@ -21,88 +21,8 @@ const getCtor = (): RecCtor | null => {
     return w.SpeechRecognition || w.webkitSpeechRecognition || null
 }
 
-/** Mỗi trang chỉ 1 bộ nghe chạy tại 1 thời điểm (iPhone từ chối bộ thứ 2 nếu bộ trước chưa tắt hẳn). */
-const live: { r: Rec | null } = { r: null }
-const killLive = () => { const r = live.r; live.r = null; if (r) { try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ } } }
-const nowMs = () => Date.now()
-const words = (t: string) => t.trim().split(/\s+/).filter(Boolean)
-const setLive = (r: Rec | null) => { live.r = r }
-export const IOS_KEYBOARD_HINT = 'iPhone: bấm 🎤 trên bàn phím để nói (bàn phím đã mở ở ô chữ).'
+export const IOS_KEYBOARD_HINT = 'Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.'
 export const isIos = () => IS_IOS
-
-/** Bộ nói-ra-chữ dùng chung: nút Nói, máy ảnh trong app… start(cb) gọi cb mỗi câu đã chốt. */
-export function useVoice(onFallback?: () => void) {
-    const [on, setOn] = useState(false)
-    const [interim, setInterim] = useState('')
-    const [hint, setHint] = useState('')
-    const rec = useRef<Rec | null>(null)
-    const cb = useRef<(t: string) => void>(() => {})
-    const fb = useRef(onFallback)
-    useEffect(() => { fb.current = onFallback }, [onFallback])
-    useEffect(() => () => { try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null }, [])
-
-    const watch = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const clearWatch = () => { if (watch.current) { clearTimeout(watch.current); watch.current = null } }
-    useEffect(() => clearWatch, [])
-
-    const start = (onText: (t: string) => void) => {
-        cb.current = onText
-        const Ctor = getCtor()
-        if (!Ctor) { setHint('Máy này chưa nói được trong app. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.'); fb.current?.(); return }
-        setHint('')
-        // Tắt hẳn bộ nghe đang chạy (của nút này hoặc của máy ảnh) rồi mới bật bộ mới
-        killLive()
-        const r: Rec = new Ctor()
-        rec.current = null
-        r.lang = 'vi-VN'; r.continuous = !IS_IOS; r.interimResults = true
-        const done = new Set<number>()
-        let heard = false
-        r.onresult = e => {
-            if (rec.current !== r) return
-            heard = true; clearWatch()
-            let temp = ''
-            for (let i = e.resultIndex; i < e.results.length; i++) {
-                const res = e.results[i]
-                if (res.isFinal) { if (!done.has(i)) { done.add(i); cb.current(res[0].transcript) } }
-                else temp += res[0].transcript
-            }
-            setInterim(temp)
-        }
-        r.onerror = e => {
-            if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') setHint('Chưa cho phép micro. Mở cài đặt trình duyệt, cho phép micro cho app.')
-            else if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') setHint('Không nghe rõ, bấm nói lại.')
-        }
-        r.onend = () => { if (live.r === r) setLive(null); if (rec.current === r) { rec.current = null; clearWatch(); setOn(false); setInterim('') } }
-        const go = () => {
-            rec.current = r
-            r.start(); setLive(r); setOn(true)
-            // 8 giây không ra chữ nào (iPhone hay bị) → tắt, chuyển sang mic của bàn phím — cách này iPhone luôn chạy.
-            clearWatch()
-            watch.current = setTimeout(() => {
-                if (heard || rec.current !== r) return
-                try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ }
-                rec.current = null; setOn(false); setInterim('')
-                setHint('Máy chưa nhận giọng. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.')
-                fb.current?.()
-            }, 8000)
-        }
-        try { go() } catch {
-            // Bộ nghe chưa nhả xong → đợi chút rồi bật lại
-            setTimeout(() => { try { go() } catch { rec.current = null; setHint('Không bật được micro. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím.'); fb.current?.() } }, 350)
-        }
-    }
-    const stop = () => {
-        const r = rec.current
-        clearWatch()
-        try { r?.stop() } catch { /* bỏ qua */ }
-        setOn(false)
-        // Máy không báo 'kết thúc' thì 1,5 giây sau tự nhả để lần bấm sau vẫn nói được.
-        setTimeout(() => { if (rec.current === r) { try { (r as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ } rec.current = null; setInterim('') } }, 1500)
-    }
-
-    return { on, interim, hint, start, stop }
-}
-
 
 /** Ghép các đoạn kết quả; iPhone hay trả lại cả câu cũ trong đoạn mới → bỏ phần lặp. */
 export function joinResults(list: string[]): string {
@@ -119,81 +39,138 @@ export function joinResults(list: string[]): string {
 }
 
 /**
- * NGHE CẢ ĐỢT CHỤP — mic bật ở lần chụp đầu; máy tự ngắt thì tự bật lại, không được thì lần bấm chụp kế tiếp bật lại.
- * Mỗi lần chụp đánh dấu vị trí trong lời nói: chữ nói sau lần chụp nào thuộc ảnh đó.
+ * BỘ NGHE DÙNG CHUNG CẢ TRANG — chỉ 1 lượt nghe, bật ở cú chạm đầu tiên và GIỮ CHẠY cho mọi chỗ cần nói
+ * (máy ảnh, màn xem lại, các nút Nói). Lý do: iPhone hay không trả chữ khi tắt mic rồi mở lượt nghe mới ngay,
+ * nên không tắt/mở theo từng ảnh hay từng nút. Mỗi nơi dùng chỉ "đánh mốc" trong dòng lời nói rồi lấy chữ sau mốc.
+ * Máy tự ngắt (im lặng) → tự bật lại; không ai dùng 20 giây → tắt mic.
  */
-export function useDictation() {
-    const rec = useRef<Rec | null>(null)
-    const want = useRef(false)
-    const base = useRef('')       // chữ của các phiên trước (đã chốt)
-    const cur = useRef('')        // chữ của phiên đang chạy
-    // Đoạn kết quả (Android/Chrome: mỗi câu 1 đoạn) — đánh mốc theo đoạn để câu đang nghe dở lúc bấm chụp vẫn thuộc ảnh trước,
-    // máy sửa lại câu cũng không làm chữ dồn sang ảnh khác. iPhone dồn cả lời vào 1 đoạn → đánh mốc theo ký tự.
-    const baseSegs = useRef<string[]>([])
-    const curSegs = useRef<string[]>([])
-    const [text, setText] = useState('')
-    const [on, setOn] = useState(false)
-    const [hint, setHint] = useState('')
-    const [diag, setDiag] = useState('')
-    const sess = useRef(0)
-    const quick = useRef(0)
+const E = {
+    rec: null as Rec | null, want: false, on: false, hint: '', diag: '',
+    base: '', cur: '', baseSegs: [] as string[], curSegs: [] as string[],
+    sess: 0, quick: 0, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
+    subs: new Set<() => void>(), activeStop: null as (() => void) | null,
+}
+const words = (t: string) => t.trim().split(/\s+/).filter(Boolean)
+const emit = () => E.subs.forEach(f => f())
+const full = () => [E.base, E.cur].filter(Boolean).join(' ')
 
-    const full = () => [base.current, cur.current].filter(Boolean).join(' ')
-
-    const begin = () => {
-        const Ctor = getCtor()
-        if (!Ctor) { setHint('Máy này chưa nghe giọng nói trong app — gõ mô tả sau khi bấm Xong.'); return false }
-        killLive()
-        const r = new Ctor()
-        const t0 = nowMs(); let got = false
-        sess.current++
-        r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
-        r.onresult = e => {
-            if (rec.current !== r) return
-            const list: string[] = []
-            for (let i = 0; i < e.results.length; i++) list.push(e.results[i][0].transcript)
-            got = true; quick.current = 0
-            curSegs.current = list
-            cur.current = joinResults(list)
-            setText(full())
-        }
-        r.onerror = e => {
-            setDiag(`lượt ${sess.current}: ${e?.error || 'lỗi'}`)
-            if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
-                // Lượt đầu bị chặn = chưa cấp quyền. Các lượt sau bị chặn = máy đòi 1 cú chạm → lần bấm chụp kế tiếp sẽ bật lại.
-                if (sess.current <= 1) { want.current = false; setHint('Chưa cho phép micro. Bấm "aA" trên thanh địa chỉ → Cài đặt trang web → Micro → Cho phép.') }
-                else quick.current = 99
-            }
-        }
-        r.onend = () => {
-            if (rec.current !== r) return
-            base.current = full(); cur.current = ''; rec.current = null
-            baseSegs.current = [...baseSegs.current, ...curSegs.current]; curSegs.current = []
-            if (live.r === r) setLive(null)
-            // Máy tự ngắt (im lặng, hết câu) → tự bật lại. Bật lại mà tắt ngay 3 lần liền thì thôi, chờ lần bấm chụp kế tiếp bật.
-            if (!got && nowMs() - t0 < 1500) quick.current++
-            if (want.current && quick.current < 3) setTimeout(() => { if (want.current && !rec.current) begin() }, 300)
-            else setOn(false)
-        }
-        rec.current = r
-        try { r.start(); setLive(r); setOn(true); setHint(''); return true } catch (err) { rec.current = null; setOn(false); setDiag(`lượt ${sess.current}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`); return false }
+function begin(): boolean {
+    const Ctor = getCtor()
+    if (!Ctor) { E.hint = 'Máy này chưa nghe được giọng nói trong app. ' + IOS_KEYBOARD_HINT; emit(); return false }
+    const r = new Ctor()
+    const t0 = Date.now(); let got = false
+    E.sess++
+    r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
+    r.onresult = e => {
+        if (E.rec !== r) return
+        got = true; E.quick = 0
+        const list: string[] = []
+        for (let i = 0; i < e.results.length; i++) list.push(e.results[i][0].transcript)
+        E.curSegs = list; E.cur = joinResults(list)
+        emit()
     }
-
-    /** Gọi trong cú chạm (iPhone chỉ cho bật mic khi người dùng vừa chạm). Trả về vị trí đánh dấu hiện tại. */
-    const mark = (): number => {
-        want.current = true
-        // Trong cú chạm chụp: mic đang tắt thì bật lại ngay (cú chạm cho phép iPhone mở mic)
-        if (!rec.current) { quick.current = 0; begin() }
-        // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → đánh mốc theo SỐ TỪ (không cắt giữa từ, không lệch khi máy sửa dấu/viết hoa)
-        return IS_IOS ? words(full()).length : baseSegs.current.length + curSegs.current.length
+    r.onerror = e => {
+        E.diag = `lượt ${E.sess}: ${e?.error || 'lỗi'}`
+        if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+            // Lượt đầu bị chặn = chưa cấp quyền. Lượt sau bị chặn = máy đòi 1 cú chạm → lần chạm kế tiếp bật lại.
+            if (E.sess <= 1) { E.want = false; E.hint = 'Chưa cho phép micro. Bấm biểu tượng bên trái thanh địa chỉ → Cài đặt trang web → Micro → Cho phép.' }
+            else E.quick = 99
+        }
+        emit()
     }
-    /** Chữ giữa 2 mốc (mốc sau = null: tới hết). */
-    const between = (a: number, b: number | null): string => IS_IOS
+    r.onend = () => {
+        if (E.rec !== r) return
+        E.base = full(); E.cur = ''; E.rec = null
+        E.baseSegs = [...E.baseSegs, ...E.curSegs]; E.curSegs = []
+        if (!got && Date.now() - t0 < 1500) E.quick++
+        if (E.want && E.quick < 3) setTimeout(() => { if (E.want && !E.rec) begin() }, 300)
+        else { E.on = false; emit() }
+    }
+    E.rec = r
+    try { r.start(); E.on = true; E.hint = ''; emit(); return true }
+    catch (err) { E.rec = null; E.on = false; E.diag = `lượt ${E.sess}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`; emit(); return false }
+}
+/** Gọi TRONG cú chạm: bảo đảm mic đang nghe, trả về mốc hiện tại trong dòng lời nói. */
+function engineMark(): number {
+    E.want = true
+    if (E.idle) { clearTimeout(E.idle); E.idle = null }
+    if (!E.rec) { E.quick = 0; begin() }
+    // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → mốc theo SỐ TỪ; máy khác mỗi câu 1 đoạn → mốc theo đoạn
+    return IS_IOS ? words(full()).length : E.baseSegs.length + E.curSegs.length
+}
+function engineBetween(a: number, b: number | null): string {
+    return IS_IOS
         ? words(full()).slice(a, b ?? undefined).join(' ')
-        : [...baseSegs.current, ...curSegs.current].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
-    /** Chờ câu cuối được chốt. KHÔNG tắt mic: iPhone không trả chữ cho lượt nghe mở lại, nên giữ 1 lượt nghe suốt cả màn chụp + xem lại. */
+        : [...E.baseSegs, ...E.curSegs].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
+}
+function engineOff() { E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
+function hold() { E.holders++; if (E.idle) { clearTimeout(E.idle); E.idle = null } }
+function unhold() {
+    E.holders = Math.max(0, E.holders - 1)
+    if (E.holders === 0 && !E.idle) E.idle = setTimeout(() => { E.idle = null; if (E.holders === 0) engineOff() }, 20000)
+}
+function subscribe(f: () => void) { E.subs.add(f); return () => { E.subs.delete(f) } }
+function takeActive(stop: (() => void) | null) { const prev = E.activeStop; E.activeStop = stop; if (prev && prev !== stop) prev() }
+function dropActive(stop: () => void) { if (E.activeStop === stop) E.activeStop = null }
+const snap = () => ({ on: E.on, hint: E.hint, diag: E.diag, text: full() })
+
+/** NÚT NÓI: bấm → nói → ngừng 2,5 giây (hoặc bấm lại) là chữ được điền. Dùng chung lượt nghe của trang. */
+export function useVoice(onFallback?: () => void) {
+    const [on, setOn] = useState(false)
+    const [interim, setInterim] = useState('')
+    const [hint, setHint] = useState('')
+    const st = useRef<{ from: number; cb: (t: string) => void; unsub: () => void; quiet: ReturnType<typeof setTimeout> | null; dead: ReturnType<typeof setTimeout> | null; stop: () => void } | null>(null)
+    const fb = useRef(onFallback)
+    useEffect(() => { fb.current = onFallback }, [onFallback])
+
+    const finish = (failed?: string) => {
+        const s = st.current
+        if (!s) return
+        st.current = null
+        s.unsub(); if (s.quiet) clearTimeout(s.quiet); if (s.dead) clearTimeout(s.dead)
+        dropActive(s.stop); unhold()
+        const text = engineBetween(s.from, null).trim()
+        setOn(false); setInterim('')
+        if (text) s.cb(text)
+        else if (failed) { setHint(failed); fb.current?.() }
+    }
+    const start = (onText: (t: string) => void) => {
+        if (st.current) return
+        if (!getCtor()) { setHint('Máy này chưa nói được trong app. ' + IOS_KEYBOARD_HINT); fb.current?.(); return }
+        setHint('')
+        hold()
+        const from = engineMark()
+        if (!E.rec) { unhold(); setHint(E.hint || 'Không bật được micro. ' + IOS_KEYBOARD_HINT); fb.current?.(); return }
+        const stop = () => finish()
+        const s = { from, cb: onText, unsub: () => {}, quiet: null as ReturnType<typeof setTimeout> | null, dead: null as ReturnType<typeof setTimeout> | null, stop }
+        s.unsub = subscribe(() => {
+            if (st.current !== s) return
+            const t = engineBetween(from, null).trim()
+            setInterim(t)
+            if (t) {
+                if (s.dead) { clearTimeout(s.dead); s.dead = null }
+                if (s.quiet) clearTimeout(s.quiet)
+                s.quiet = setTimeout(() => finish(), 2500)   // ngừng nói 2,5 giây → tự chốt
+            } else if (!E.on && !E.want) finish(E.hint || 'Mic đã tắt. ' + IOS_KEYBOARD_HINT)
+        })
+        // 8 giây không ra chữ nào → chuyển sang mic của bàn phím
+        s.dead = setTimeout(() => { if (st.current === s) finish('Máy chưa nhận được giọng. ' + IOS_KEYBOARD_HINT) }, 8000)
+        st.current = s
+        takeActive(stop)
+        setOn(true)
+    }
+    const stop = () => finish()
+    useEffect(() => () => { const s = st.current; if (s) { st.current = null; s.unsub(); if (s.quiet) clearTimeout(s.quiet); if (s.dead) clearTimeout(s.dead); dropActive(s.stop); unhold() } }, [])
+    return { on, interim, hint, start, stop }
+}
+
+/** MÁY ẢNH + XEM LẠI: giữ mic suốt, mỗi lần chụp/bấm Nói đánh mốc; chữ sau mốc thuộc ảnh đó. */
+export function useDictation() {
+    const [v, setV] = useState(snap)
+    useEffect(() => { hold(); const un = subscribe(() => setV(snap())); return () => { un(); unhold() } }, [])
+    const mark = () => { takeActive(null); return engineMark() }
+    /** Chờ câu cuối được máy chốt (không tắt mic). */
     const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
-    const cancel = () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null; setOn(false) }
-    useEffect(() => () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } }, [])
-    return { text, on, hint, diag, mark, finish, cancel, between }
+    const cancel = () => { /* mic tự tắt sau 20 giây không ai dùng */ }
+    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween }
 }
