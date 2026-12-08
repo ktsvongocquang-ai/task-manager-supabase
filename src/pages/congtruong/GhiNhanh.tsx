@@ -12,7 +12,7 @@ import { appendSpoken } from './voiceText'
 import { pendingNotes, saveQuickNote } from './noteStore'
 import {
     INTERNAL_TAGS, NOTE_TAGS, SESSION_LABEL, clientText, companySections, companyShortText, inSession, isInternal, newToday, parseNoteText,
-    safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, markClientSent, type Session,
+    safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, markClientSent, floorOfNote, photosByFloor, type Session,
 } from './reportText'
 import { buildDefectPdf, shareOrDownloadPdf } from './defectPdf'
 import { buildDiaryPdf } from './diaryPdf'
@@ -275,10 +275,13 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const [tomorrow, setTomorrow] = useState(existing?.tomorrow_plan || '')
     const [main, setMain] = useState(String(existing?.main_workers ?? lastFull?.main_workers ?? ''))
     const [sub, setSub] = useState(String(existing?.sub_workers ?? lastFull?.sub_workers ?? ''))
-    const companyPhotos = useMemo(() => quick.flatMap(q => (q.photo_urls || []).map(url => {
+    // Ảnh vào PDF công ty: xếp theo tầng như lúc đi kiểm (tầng trệt → lầu 1 → …), trong tầng theo giờ chụp.
+    const companyPhotos = useMemo(() => photosByFloor(quick.flatMap(q => (q.photo_urls || []).map(url => {
         const { tags, text } = parseNoteText(q.notes)
-        return { url, caption: [q.work_item, text || tags.join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
-    })), [quick])
+        const floor = floorOfNote(q.notes)
+        const rest = tags.filter(t => t !== floor)
+        return { url, floor, at: q.created_at || '', caption: [q.work_item, text || rest.join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
+    }))), [quick])
     const [offK, setOffK] = useState<Set<string>>(new Set())
     const companyChosen = companyPhotos.filter(p => !offK.has(p.url))
     const running = tasks.filter(t => computeRow(t, [], [], today).running).map(t => t.name).slice(0, 6)

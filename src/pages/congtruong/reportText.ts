@@ -119,3 +119,19 @@ export const clientDue = (d = new Date()): Session | null => {
     if (m >= 990 && m < 1140) return 'chieu'
     return null
 }
+
+/** Tầng của 1 ghi nhanh = nhãn đầu tiên không phải nhãn công việc ("[Lầu 2] [Xong] …" → "Lầu 2"). */
+export const floorOfNote = (notes?: string | null) => parseNoteText(notes).tags.find(t => !NOTE_TAGS.includes(t)) || ''
+
+/**
+ * Xếp ảnh theo tầng như lúc đi kiểm: tầng nào đi trước đứng trước, trong tầng theo giờ chụp.
+ * Ảnh không ghi tầng gom cuối, nhóm "Chung".
+ */
+export function photosByFloor<T extends { floor: string; at: string }>(items: T[]): (T & { group: string })[] {
+    const order: string[] = []
+    const sorted = [...items].sort((a, b) => a.at.localeCompare(b.at))
+    for (const it of sorted) if (it.floor && !order.includes(it.floor)) order.push(it.floor)
+    const rank = (f: string) => (f ? order.indexOf(f) : order.length)
+    return sorted.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it.floor) - rank(b.it.floor) || a.i - b.i)
+        .map(({ it }) => ({ ...it, group: it.floor || 'Chung' }))
+}

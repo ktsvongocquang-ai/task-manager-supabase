@@ -5,7 +5,8 @@ import jsPDF from 'jspdf'
  * để người báo cáo không phải gửi tay từng ảnh. Vẽ bằng canvas (chữ tiếng Việt dùng font hệ thống) rồi ghép PDF.
  */
 
-export interface DiaryPdfPhoto { url: string; caption: string }
+/** group: tên nhóm (VD tầng) — ảnh cùng nhóm đứng liền nhau dưới 1 tiêu đề. */
+export interface DiaryPdfPhoto { url: string; caption: string; group?: string }
 export interface DiaryPdfInput { projectName: string; dateLabel: string; author?: string; sections: { title: string; body: string }[]; photos: DiaryPdfPhoto[] }
 
 const W = 1240, H = 1754, M = 64
@@ -73,7 +74,15 @@ export async function buildDiaryPdf(input: DiaryPdfInput): Promise<Blob> {
         if (y + 40 + ch > bottom) newPage()
         text('Ảnh trong ngày', M, y + 22, 21, 700); y += 36
         let col = 0
+        let curGroup: string | undefined
         for (const p of input.photos) {
+            if (p.group && p.group !== curGroup) {
+                if (col) { col = 0; y += ch + RGAP }
+                if (y + 44 + ch > bottom) newPage()
+                g.fillStyle = '#7A1216'; g.fillRect(M, y + 6, 6, 26)
+                text(p.group.toUpperCase(), M + 16, y + 28, 20, 700, '#7A1216'); y += 44
+                curGroup = p.group
+            }
             if (col === 0 && y + ch > bottom) newPage()
             const x0 = M + col * (cw + GAP)
             g.fillStyle = '#f4f2ee'; g.fillRect(x0, y, cw, ph)

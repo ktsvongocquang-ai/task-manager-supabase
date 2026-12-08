@@ -51,3 +51,15 @@ test('nhật ký công ty: đủ nhân công, việc, sự kiện, lỗi mới, 
 test('đội: chỉ đội còn lỗi mở, đội có lỗi mới hôm nay lên đầu', () => {
   assert.deepEqual(R.teamsWithOpen(issues, today), [{ team: 'Tổ sơn', open: 1, today: 1 }, { team: 'Tổ ốp lát', open: 1, today: 0 }]);
 });
+
+test('đi kiểm: ảnh xếp theo tầng theo thứ tự đi, trong tầng theo giờ; không tầng thì "Chung" cuối', () => {
+  const t = h => `2026-12-08T0${h}:00:00Z`;
+  const r = R.photosByFloor([
+    { url: 'a', floor: 'Tầng trệt', at: t(1) }, { url: 'b', floor: 'Lầu 1', at: t(2) }, { url: 'c', floor: '', at: t(3) },
+    { url: 'd', floor: 'Tầng trệt', at: t(4) }, { url: 'e', floor: 'Lầu 1', at: t(5) },
+  ]);
+  assert.deepEqual(r.map(x => x.url), ['a', 'd', 'b', 'e', 'c']);
+  assert.deepEqual([...new Set(r.map(x => x.group))], ['Tầng trệt', 'Lầu 1', 'Chung']);
+  assert.equal(R.floorOfNote('[Lầu 2] [Xong] ốp'), 'Lầu 2');
+  assert.equal(R.floorOfNote('[Xong] ốp'), '');
+});

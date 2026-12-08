@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { CheckCircle2, ChevronDown, FileDown, Loader2 } from 'lucide-react'
 import { buildDiaryPdf } from './diaryPdf'
 import { shareOrDownloadPdf } from './defectPdf'
-import { parseNoteText, safeFileName, workLines } from './reportText'
+import { floorOfNote, parseNoteText, photosByFloor, safeFileName, workLines } from './reportText'
 
 /**
  * NHẬT KÝ THI CÔNG — bản gọn: mỗi ngày 1 dòng (đã báo cáo chưa, bao nhiêu ảnh, có lỗi mới không),
@@ -44,10 +44,11 @@ export const NhatKyList = ({ projectName, author, logs }: { projectName: string;
         try {
             const f = d.full
             const photos = [
-                ...d.quick.flatMap(q => (q.photo_urls || []).map(url => {
+                ...photosByFloor(d.quick.flatMap(q => (q.photo_urls || []).map(url => {
                     const { tags, text } = parseNoteText(q.notes)
-                    return { url, caption: [q.work_item, text || tags.join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
-                })),
+                    const floor = floorOfNote(q.notes)
+                    return { url, floor, at: q.created_at || '', caption: [q.work_item, text || tags.filter(t => t !== floor).join(', ')].filter(Boolean).join(' · ') + (q.created_at ? ` (${hhmm(q.created_at)})` : '') }
+                }))),
                 ...(!d.quick.length && f?.photo_urls ? f.photo_urls.map(url => ({ url, caption: '' })) : []),
             ]
             const blob = await buildDiaryPdf({
