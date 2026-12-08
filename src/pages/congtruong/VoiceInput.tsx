@@ -27,9 +27,13 @@ interface Props {
     /** Nút to (dùng ở màn Ghi nhanh) hay nút nhỏ cạnh ô chữ. */
     big?: boolean
     label?: string
+    /** Giọng nói trong app không chạy (iPhone) → gọi để mở bàn phím ở ô chữ, dùng mic bàn phím. */
+    onFallback?: () => void
 }
 
-export const VoiceButton = ({ onText, big, label = 'Nói' }: Props) => {
+let sharedIos: Rec | null = null
+
+export const VoiceButton = ({ onText, big, label = 'Nói', onFallback }: Props) => {
     const [on, setOn] = useState(false)
     const [interim, setInterim] = useState('')
     const [hint, setHint] = useState('')
@@ -38,19 +42,31 @@ export const VoiceButton = ({ onText, big, label = 'Nói' }: Props) => {
     useEffect(() => { cb.current = onText }, [onText])
     useEffect(() => () => { try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null }, [])
 
+    const watch = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const clearWatch = () => { if (watch.current) { clearTimeout(watch.current); watch.current = null } }
+    useEffect(() => clearWatch, [])
+
     const start = () => {
         const Ctor = getCtor()
-        if (!Ctor) { setHint('Máy này chưa nói được trong app. Bấm nút mic trên bàn phím để nói.'); return }
+        if (!Ctor) { setHint('Máy này chưa nói được trong app. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.'); onFallback?.(); return }
         setHint('')
-        // Phiên cũ chưa tắt hẳn (iPhone hay bị) → huỷ trước, nếu không lần nói thứ 2 không chạy.
-        try { (rec.current as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ }
+        // iPhone: tạo bộ nghe mới lần 2 thì Safari bật mic nhưng không trả chữ → dùng lại đúng 1 bộ nghe cho cả trang.
+        let r: Rec
+        if (IS_IOS) {
+            if (!sharedIos) sharedIos = new Ctor()
+            r = sharedIos
+            try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ }
+        } else {
+            try { (rec.current as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ }
+            r = new Ctor()
+        }
         rec.current = null
-        const r = new Ctor()
-        // iPhone/iPad: chế độ nghe liên tục hay treo sau lần đầu và lặp chữ → nghe từng câu, mỗi lần bấm 1 câu.
         r.lang = 'vi-VN'; r.continuous = !IS_IOS; r.interimResults = true
         const done = new Set<number>()
+        let heard = false
         r.onresult = e => {
             if (rec.current !== r) return
+            heard = true; clearWatch()
             let temp = ''
             for (let i = e.resultIndex; i < e.results.length; i++) {
                 const res = e.results[i]
@@ -63,12 +79,28 @@ export const VoiceButton = ({ onText, big, label = 'Nói' }: Props) => {
             if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') setHint('Chưa cho phép micro. Mở cài đặt trình duyệt, cho phép micro cho app.')
             else if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') setHint('Không nghe rõ, bấm nói lại.')
         }
-        r.onend = () => { if (rec.current === r) { rec.current = null; setOn(false); setInterim('') } }
-        rec.current = r
-        try { r.start(); setOn(true) } catch { rec.current = null; setHint('Không bật được micro, thử lại.') }
+        r.onend = () => { if (rec.current === r) { rec.current = null; clearWatch(); setOn(false); setInterim('') } }
+        const go = () => {
+            rec.current = r
+            r.start(); setOn(true)
+            // 8 giây không ra chữ nào (iPhone hay bị) → tắt, chuyển sang mic của bàn phím — cách này iPhone luôn chạy.
+            clearWatch()
+            watch.current = setTimeout(() => {
+                if (heard || rec.current !== r) return
+                try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ }
+                rec.current = null; setOn(false); setInterim('')
+                setHint('Máy chưa nhận giọng. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.')
+                onFallback?.()
+            }, 8000)
+        }
+        try { go() } catch {
+            // Bộ nghe chưa nhả xong → đợi chút rồi bật lại
+            setTimeout(() => { try { go() } catch { rec.current = null; setHint('Không bật được micro. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím.'); onFallback?.() } }, 350)
+        }
     }
     const stop = () => {
         const r = rec.current
+        clearWatch()
         try { r?.stop() } catch { /* bỏ qua */ }
         setOn(false)
         // Máy không báo 'kết thúc' thì 1,5 giây sau tự nhả để lần bấm sau vẫn nói được.

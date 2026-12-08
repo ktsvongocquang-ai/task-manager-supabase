@@ -79,6 +79,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     const [note, setNote] = useState('')
     const [count, setCount] = useState(0)
     const camRef = useRef<HTMLInputElement>(null)
+    const textRef = useRef<HTMLTextAreaElement>(null)
 
     // Mở là bật camera luôn (máy nào chặn thì vẫn có nút Chụp to bên dưới)
     useEffect(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
@@ -170,8 +171,8 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
 
             <div>
                 {photos.length > 1 && <p className="text-[12px] font-semibold text-rose-700 mb-1.5">Đang nói cho ảnh {Math.min(sel, photos.length - 1) + 1}/{photos.length} — chạm ảnh khác để nói tiếp cho ảnh đó</p>}
-                <VoiceButton key={`${count}-${sel}`} big label={photos.length ? 'Bấm để nói về ảnh này' : 'Bấm để nói'} onText={s => setCurText(t => appendSpoken(t, s))} />
-                <textarea value={curText} onChange={e => { const v = e.target.value; setCurText(() => v) }} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
+                <VoiceButton key={`${count}-${sel}`} big label={photos.length ? 'Bấm để nói về ảnh này' : 'Bấm để nói'} onText={s => setCurText(t => appendSpoken(t, s))} onFallback={() => textRef.current?.focus()} />
+                <textarea ref={textRef} value={curText} onChange={e => { const v = e.target.value; setCurText(() => v) }} rows={2} placeholder="VD: ốp xong WC lầu 2, còn 3 viên góc"
                     className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
             </div>
 
