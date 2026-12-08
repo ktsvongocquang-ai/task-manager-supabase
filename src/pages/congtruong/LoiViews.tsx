@@ -4,8 +4,8 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
 import {
-    CAUSES, DEFAULT_FLOORS, defectCode, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
-    locationOf, teamSummary, todayLocal,
+    CAUSES, DEFAULT_AREAS, DEFAULT_FLOORS, DEFAULT_TEAMS, DEFECT_KINDS, DEFECT_PARTS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, composeTitle, computeRow,
+    detectKindPart, distinctValues, filterIssues, fold, isVagueDetail, isWaitingCheck, issueTag, locationOf, nextIssueNo, teamSummary, todayLocal,
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
@@ -15,11 +15,11 @@ import { InAppCamera } from './InAppCamera'
 import { canUseInAppCamera, groupIndex, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 
-const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở ron', 'Sai kích thước', 'Trầy xước', 'Thấm', 'Bẩn – chưa vệ sinh', 'Thiếu chi tiết']
 
 /**
  * LỖI — chụp lỗi tại công trình và lọc lỗi theo đội / hạng mục / tầng.
- * Luồng chụp: Ảnh → Tầng → Khu vực → Đội → Hạng mục → (mô tả) → Lưu.
+ * Luồng chụp: Ảnh + nói → Loại lỗi + Cấu kiện (app tự nhận từ lời nói) → Tầng → Khu vực → Đội → Hạng mục → Lưu.
+ * Tên lỗi app tự ghép: "#Số · Tầng · Khu vực — Loại lỗi + Cấu kiện, chi tiết" (VD "#12 · Lầu 2 · WC master — Bộp gạch nền, 2 viên sát cửa").
  * App nhớ tầng/khu vực/đội lần trước, nên đi tiếp trong cùng khu chỉ cần chụp + Lưu.
  */
 
@@ -55,7 +55,7 @@ const useIssueOptions = (tasks: SupabaseTask[]) => {
         const rows = allIssues(tasks)
         return {
             floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
-            areas: distinctValues(rows.map(r => r.issue.area)),
+            areas: distinctValues(rows.map(r => r.issue.area), DEFAULT_AREAS),
             // Đội hiện sẵn: chỉ các đội đã nhập ở công trình này (đã ghi lỗi, hoặc gán cho hạng mục). Không bày danh sách mặc định.
             teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
             // Gõ tên đội mới thì gợi ý từ danh bạ tổ đội + danh sách tổ quen
@@ -103,6 +103,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [taskId, setTaskId] = useState(fixedTask?.id || '')
     const [taskQ, setTaskQ] = useState('')
     const [title, setTitle] = useState('')
+    const [kindPick, setKindPick] = useState('')
+    const [partPick, setPartPick] = useState('')
     const [severity, setSeverity] = useState<'LOW' | 'HIGH'>('LOW')
     const [due, setDue] = useState(addDays(today, DUE_DAYS.LOW))
     const [dueTouched, setDueTouched] = useState(false)
@@ -174,20 +176,34 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         return g
     }, [photos])
 
+    const autoKP = useMemo(() => detectKindPart([title, ...photos.map(p => p.text || '')].join(' ')), [title, photos])
+
     const save = async (keepGoing: boolean) => {
         if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); return }
         if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
-        const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
-        const missing = groups.findIndex(g => !titleOf(g))
-        if (missing >= 0) { setErr(groups.length > 1 ? `Lỗi ${missing + 1} chưa có mô tả — bấm Nói hoặc chạm chữ có sẵn (Bộp, Nứt…).` : 'Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
+        if (!floor.trim()) { setErr('Chọn tầng — thợ cần biết lỗi ở tầng nào.'); return }
+        if (!area.trim()) { setErr('Chọn hoặc gõ khu vực (VD WC master, sảnh) — thợ cần tìm ra đúng chỗ.'); return }
+        // Mỗi lỗi: loại + cấu kiện lấy từ nút đã chạm, không chạm thì app đoán từ lời nói của ảnh đó.
+        const named = groups.map(g => {
+            const own = groups.length > 1 ? (g.text || '') : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
+            const det = detectKindPart(own)
+            const kind = groups.length > 1 ? (det.kind || kindPick) : (kindPick || det.kind || '')
+            const part = groups.length > 1 ? (det.part || partPick) : (partPick || det.part || '')
+            const detail = isVagueDetail(own) ? '' : own   // "sửa lại nha" không giúp thợ → bỏ, tên vẫn đủ nhờ loại + cấu kiện
+            return { kind, part, detail }
+        })
+        const miss = named.findIndex(n => !n.kind || !n.part)
+        if (miss >= 0) { setErr((groups.length > 1 ? `Lỗi ${miss + 1}: ` : '') + (!named[miss].kind ? 'chọn Loại lỗi (Bộp, Nứt…)' : 'chọn Cấu kiện (Tường, Gạch nền…)') + ' — hoặc nói rõ, VD "gạch nền bộp 2 viên".'); return }
+        let no = nextIssueNo([...allIssues(tasks).map(r => r.issue), ...batch.map(b => b.issue)])
         setSaving(true); setErr(''); setNote('')
         let nextBatch = [...batch]
         let status: 'sent' | 'queued' = 'sent'
-        for (const g of groups) {
+        for (const [gi, g] of groups.entries()) {
+            const n = named[gi]
             const issue: SiteIssue = {
                 id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                title: titleOf(g), status: 'OPEN', severity, createdAt: new Date().toISOString(),
+                title: composeTitle(n.kind, n.part, n.detail), kind: n.kind, part: n.part, detail: n.detail || null, no: no++, status: 'OPEN', severity, createdAt: new Date().toISOString(),
                 dueDate: due || null, team: team.trim(), cause: cause || null,
                 floor: floor.trim() || null, area: area.trim() || null,
             }
@@ -206,7 +222,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt.
         if (!keepGoing && nextBatch.length < 2) { nextBatch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose(); return }
         // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả (ảnh giữ lại cho PDF đợt này)
-        setTitle(''); setCause(''); setSavedCount(n => n + groups.length)
+        setTitle(''); setKindPick(''); setPartPick(''); setCause(''); setSavedCount(n => n + groups.length)
         setNote(keepGoing ? (status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : `Đã lưu ${groups.length > 1 ? groups.length + ' lỗi' : ''}. Chụp lỗi tiếp theo.`) : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
         if (keepGoing) setTimeout(openCam, 50)
         else { setNote(''); setDoneView(true) }
@@ -239,8 +255,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 <div className="max-h-[40vh] overflow-y-auto space-y-1.5">
                     {batch.map(b => <div key={b.issue.id} className="flex items-center gap-2 text-sm">
                         {b.urls[0] && <img src={b.urls[0]} alt="" className="w-10 h-10 rounded object-cover shrink-0" />}
-                        <span className="text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5">{defectCode(b.issue.id)}</span>
-                        <span className="flex-1 min-w-0 truncate text-slate-800">{b.issue.title}</span>
+                        <span className="text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5">{issueTag(b.issue)}</span>
+                        <span className="flex-1 min-w-0 truncate text-slate-800">{locationOf(b.issue)} — {b.issue.title}</span>
                         {b.urls.length > 1 && <span className="text-[11px] text-slate-500">{b.urls.length} ảnh</span>}
                     </div>)}
                 </div>
@@ -290,14 +306,23 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
                     {/* 2. Nói mô tả ngay sau khi chụp — nút to, như Ghi nhanh */}
                     <div>
-                        <VoiceButton key={savedCount} big label="Bấm để nói mô tả lỗi" onText={s => setTitle(t => appendSpoken(t, s))} onFallback={() => titleRef.current?.focus()} />
-                        <textarea ref={titleRef} value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="VD: Gạch bộp 2 viên sát cửa"
+                        <VoiceButton key={savedCount} big label="Bấm để nói lỗi — VD: gạch nền bộp 2 viên sát cửa" onText={s => setTitle(t => appendSpoken(t, s))} onFallback={() => titleRef.current?.focus()} />
+                        <textarea ref={titleRef} value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="Chi tiết: số lượng, chỗ cụ thể — VD: 2 viên sát cửa"
                             className="mt-2 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white resize-none" />
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {DEFECT_PHRASES.map(ph => <button key={ph} type="button" onClick={() => setTitle(t => appendSpoken(t, ph.toLowerCase()))}
-                                className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">{ph}</button>)}
-                        </div>
+                        {isVagueDetail(title) && <p className="mt-1 text-[12px] text-amber-700">Câu này chưa nói lỗi gì — app sẽ đặt tên theo Loại lỗi + Cấu kiện bên dưới. Nói thêm số lượng, chỗ cụ thể càng tốt.</p>}
                     </div>
+
+                    {/* Tên lỗi = Loại + Cấu kiện (bắt buộc). Nói "gạch nền bộp" là app tự chọn sẵn. */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Loại lỗi <span className="text-rose-600">*</span>{!kindPick && autoKP.kind && <span className="ml-1 font-normal text-emerald-700">· app nhận: {autoKP.kind}</span>}</p>
+                        <Chips values={DEFECT_KINDS} value={kindPick || autoKP.kind || ''} onPick={setKindPick} max={20} />
+                    </div>
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Cấu kiện <span className="text-rose-600">*</span>{!partPick && autoKP.part && <span className="ml-1 font-normal text-emerald-700">· app nhận: {autoKP.part}</span>}</p>
+                        <Chips values={DEFECT_PARTS} value={partPick || autoKP.part || ''} onPick={setPartPick} max={20} />
+                    </div>
+                    {groups.length <= 1 && (kindPick || autoKP.kind) && (partPick || autoKP.part) && <p className="text-[13px] px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-800">
+                        Tên lỗi: <b>{[floor, area].filter(Boolean).join(' · ') || '…'} — {composeTitle(kindPick || autoKP.kind, partPick || autoKP.part, isVagueDetail(title) ? '' : title)}</b></p>}
 
                     {/* 2. Đội (bắt buộc) */}
                     <div>
@@ -310,15 +335,15 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
                     {/* 3. Vị trí: tầng + khu vực (nhớ lần trước) */}
                     <div>
-                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Tầng</p>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Tầng <span className="text-rose-600">*</span></p>
                         <Chips values={opts.floors} value={floor} onPick={setFloor} />
                     </div>
                     <div>
-                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Khu vực</p>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Khu vực <span className="text-rose-600">*</span></p>
                         <input value={area} onChange={e => setArea(e.target.value)} placeholder="VD: WC master, sảnh, cầu thang bậc 3…" list="dqh-areas"
                             className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
                         <datalist id="dqh-areas">{opts.areas.map(a => <option key={a} value={a} />)}</datalist>
-                        {opts.areas.length > 0 && <div className="mt-1.5"><Chips values={opts.areas} value={area} onPick={setArea} max={6} /></div>}
+                        <div className="mt-1.5"><Chips values={opts.areas} value={area} onPick={setArea} max={10} /></div>
                     </div>
 
                     {/* 4. Hạng mục (tự chọn nếu đội chỉ có 1 việc đang chạy) */}
@@ -341,6 +366,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                                     </div>
                                 </>
                             ) : <button type="button" onClick={() => setTaskId('')} className="text-[13px] text-[#7A1216] font-semibold">Đổi hạng mục</button>}
+                            {task && team && task.subcontractor && fold(task.subcontractor) !== fold(team) && <p className="mt-1 text-[12px] text-amber-700">Hạng mục này của <b>{task.subcontractor}</b>, không phải {team}. Kiểm tra lại đội hoặc hạng mục.</p>}
                         </div>
                     )}
 
@@ -414,6 +440,12 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
     }, [rows, f])
     const taskOpts = useMemo(() => tasks.filter(t => rows.some(r => r.task.id === t.id)), [tasks, rows])
     const floorsUsed = opts.floors.filter(fl => rows.some(r => fold(r.issue.floor) === fold(fl)))
+    // Đếm theo loại lỗi trong bộ lọc hiện tại (bỏ chính bộ lọc loại) → hàng nút "Bộp 3 · Nứt 1"
+    const kindCounts = useMemo(() => {
+        const m = new Map<string, number>()
+        filterIssues(rows, { ...f, kind: undefined }).forEach(r => { const k = r.issue.kind || detectKindPart(r.issue.title).kind || 'Chưa phân loại'; m.set(k, (m.get(k) || 0) + 1) })
+        return [...m.entries()].sort((a, b) => b[1] - a[1])
+    }, [rows, f])
     const summary = useMemo(() => teamSummary(rows, today), [rows, today])
 
     const exportPdf = async () => {
@@ -474,6 +506,19 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                     </button>
                 ))}
             </div>
+            <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input value={f.q || ''} onChange={e => setF({ ...f, q: e.target.value || undefined })} placeholder="Tìm: số lỗi (12), bộp, WC master, tên đội… (không cần dấu)"
+                    className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+            </div>
+            {kindCounts.length > 1 && <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {kindCounts.map(([k, n]) => (
+                    <button key={k} onClick={() => setF({ ...f, kind: f.kind === k ? undefined : (k === 'Chưa phân loại' ? undefined : k) })}
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-[13px] border ${f.kind === k ? 'bg-[#7A1216] text-white border-[#7A1216] font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>
+                        {k} <span className="opacity-60">{n}</span>
+                    </button>
+                ))}
+            </div>}
             <div className="grid grid-cols-3 gap-2">
                 <select value={f.taskId || ''} onChange={e => setF({ ...f, taskId: e.target.value || undefined })} className={sel}>
                     <option value="">Mọi hạng mục</option>
@@ -519,7 +564,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                                     {overdue && <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white">Quá hạn</span>}
                                 </div>
                                 <div className="p-2">
-                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2"><span className="mr-1 text-[10px] font-bold text-white bg-[#7A1216] rounded px-1 py-0.5 align-middle">{defectCode(issue.id)}</span>{issue.title || task.name}</div>
+                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2"><span className="mr-1 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1 py-0.5 align-middle">{issueTag(issue)}</span>{issue.title || <span className="text-rose-600">Chưa đặt tên — mở để sửa</span>}</div>
                                     {locationOf(issue) && <div className="text-[12px] text-[#7A1216] font-medium truncate">{locationOf(issue)}</div>}
                                     <div className="text-[11px] text-slate-500 truncate">{team} · {task.name}</div>
                                 </div>

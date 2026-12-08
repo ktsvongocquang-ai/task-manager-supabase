@@ -5,7 +5,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import {
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
-    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, defectCode, distinctValues,
+    type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, distinctValues, issueTag,
 } from './hangMucLogic'
 import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
@@ -131,6 +131,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const openTask = tasks.find(t => t.id === openId) || null
 
     const issueRows = useMemo(() => allIssues(tasks), [tasks])
+    const issueNos = useMemo(() => new Map(issueRows.map(r => [r.issue.id, r.issue.no || 0])), [issueRows])
     const overdue = issueRows.filter(r => r.issue.status !== 'RESOLVED' && r.issue.dueDate && r.issue.dueDate < today).length
     const waiting = issueRows.filter(r => isWaitingCheck(r.issue)).length
     const dayLogs = logs as DayLog[]
@@ -261,7 +262,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <Detail
                     key={openTask.id}
                     task={openTask} projectId={projectId} canWrite={canWrite} canSeeMoney={canSeeMoney} today={today}
-                    projectName={projectName} authorName={authorName} teamOpts={teamOpts} floorOpts={floorOpts}
+                    projectName={projectName} authorName={authorName} teamOpts={teamOpts} floorOpts={floorOpts} issueNos={issueNos}
                     row={computeRow(openTask, logs, expenses, today)}
                     logs={logsForTask(openTask, logs)} expenses={expensesForTask(openTask, expenses)}
                     onClose={() => setOpenId(null)}
@@ -325,9 +326,12 @@ interface DetailProps {
     onExpenseAdded: () => Promise<void> | void
     onAddIssue: () => void
     projectName: string; authorName?: string; teamOpts: string[]; floorOpts: string[]
+    /** Số lỗi (#12) theo cả công trình */
+    issueNos: Map<string, number>
 }
 
-const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue, projectName, authorName, teamOpts, floorOpts }: DetailProps) => {
+const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue, projectName, authorName, teamOpts, floorOpts, issueNos }: DetailProps) => {
+    const tagOf = (i: SiteIssue) => issueTag({ id: i.id, no: i.no || issueNos.get(i.id) || null })
     const issues = asIssues(task)
     const stage = stageOf(task)
     const [forecast, setForecast] = useState(forecastOf(task) || '')
@@ -471,11 +475,11 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                     <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
                                         <div className="flex gap-3">
                                             <div className="flex gap-1.5 shrink-0">
-                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · ') })} />
-                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa`, caption: i.title || '' })} />
+                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${tagOf(i)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · ') })} />
+                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${tagOf(i)} · sau khi sửa`, caption: i.title || '' })} />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
-                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i.id)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
+                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{tagOf(i)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
                                                 {locationOf(i) && <div className="text-[12px] font-medium text-[#7A1216]">{locationOf(i)}</div>}
                                                 <div className="text-[12px] text-slate-500 mt-0.5">
                                                     {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}

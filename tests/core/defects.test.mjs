@@ -49,13 +49,13 @@ test('mã lỗi: cố định, dạng L + 4 ký tự, app và server ra cùng m�
 
 test('xem lỗi đang mở theo đội, có text đăng nhóm Zalo, không lẫn công trình thiết kế', async () => {
   const r = await listDefects({ team: 'tổ sơn' });
-  assert.deepEqual(r.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
+  assert.deepEqual(r.items.map(i => i.ma).sort(), ['#1', '#2']); // gọi lỗi bằng số trong công trình
   assert.match(r.text, /Tổ sơn — 2 lỗi/);
   assert.match(r.text, /QUÁ HẠN/);
   assert.match(r.text, /xong/);
   const all = await listDefects({ status: 'all' });
   assert.equal(all.so_loi, 4, 'lỗi ở dự án thiết kế không được tính');
-  assert.equal((await listDefects({ status: 'waiting' })).items[0].ma, defectCode('i-2'));
+  assert.equal((await listDefects({ status: 'waiting' })).items[0].ma, '#2');
   assert.equal((await listDefects({ status: 'overdue' })).so_loi, 2);
 });
 
@@ -73,7 +73,7 @@ test('thợ báo xong: bắt buộc ảnh, ảnh được lưu lại vào kho ap
 });
 
 test('giám sát trả "chưa đạt": về Chưa sửa, xoá ảnh sửa cũ', async () => {
-  await reopenDefect({ code: defectCode('i-2'), note: 'còn lệch 5mm' });
+  await reopenDefect({ code: '#2', project: 'Sunrise', note: 'còn lệch 5mm' }); // gọi bằng số lỗi
   const i = issuesOf('ct1').find(x => x.id === 'i-2');
   assert.equal(i.status, 'OPEN'); assert.equal(i.photoAfter, null); assert.equal(i.reopenNote, 'còn lệch 5mm');
 });
@@ -83,7 +83,7 @@ test('ghi lỗi mới: tự chọn hạng mục theo đội, hỏi lại khi kh�
   assert.equal(r.hang_muc, 'Điện hoàn thiện');
   const added = issuesOf('ct2')[0];
   assert.equal(added.title, 'Ổ cắm lệch tim'); assert.equal(added.status, 'OPEN'); assert.equal(added.source, 'bot');
-  assert.equal(defectCode(added.id), r.ma);
+  assert.equal('#' + added.no, r.ma);
   assert.ok(added.dueDate > today);
   await assert.rejects(addDefect({ project: 'Sunrise', title: 'x', photo_url: 'https://a.example.com/b.jpg', team: 'Tổ đá' }), e => e.status === 409);
   await assert.rejects(addDefect({ project: 'Sunrise', title: 'x' }), /ảnh/);
@@ -134,7 +134,7 @@ test('link PDF ngắn có ký: đúng công trình + đội, sửa token là b�
   assert.equal(verifyLoi(signLoi(PR.ct, '*')).team, '00000');
   const d = await defectRowsForPdf({ idPrefix: PR.ct.slice(0, 8), teamH: teamHash('Tổ sơn') });
   assert.equal(d.projectName, 'Căn hộ Sunrise Q7'); assert.equal(d.team, 'Tổ sơn');
-  assert.deepEqual(d.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
+  assert.deepEqual(d.items.map(i => i.ma).sort(), ['#1', '#2']);
   assert.equal((await defectRowsForPdf({ projectId: PR.ct })).items.length, 3);
   await assert.rejects(defectRowsForPdf({ idPrefix: 'ffffffff' }), /Không tìm thấy/);
 });

@@ -22,7 +22,78 @@ export interface SiteIssue {
     area?: string | null
     /** Tất cả ảnh lỗi (tối đa 3). photoBefore = ảnh đầu, giữ để đọc được dữ liệu cũ. */
     photos?: string[] | null
+    /** Tên chuẩn: loại lỗi + cấu kiện + chi tiết → title = composeTitle(). Số thứ tự lỗi trong công trình (#12). */
+    kind?: string | null
+    part?: string | null
+    detail?: string | null
+    no?: number | null
 }
+
+/* ---------- ĐẶT TÊN LỖI: #Số · Tầng · Khu vực — Loại lỗi + Cấu kiện, chi tiết ---------- */
+
+export const DEFECT_KINDS = ['Bộp', 'Nứt', 'Thấm', 'Không phẳng', 'Lệch', 'Hở ron', 'Trầy – mẻ', 'Bẩn', 'Thiếu', 'Sai kích thước', 'Khác']
+export const DEFECT_PARTS = ['Tường', 'Trần', 'Gạch nền', 'Gạch ốp', 'Đá', 'Sơn', 'Cửa', 'Lan can', 'Cầu thang', 'Ống nước', 'Điện', 'Đèn', 'Tủ – nội thất', 'Khác']
+export const DEFAULT_AREAS = ['Sảnh', 'Phòng khách', 'Bếp', 'Phòng ngủ master', 'WC master', 'Phòng ngủ 2', 'WC chung', 'Cầu thang', 'Ban công', 'Sân']
+
+// Từ hay nói ngoài công trình → loại lỗi / cấu kiện (so bỏ dấu). Thứ tự quan trọng: cụm dài trước.
+const KIND_WORDS: [string, RegExp][] = [
+    ['Không phẳng', /\bkhong phang\b|\bgo ghe\b|\bloi lom\b|\bvong\b/], ['Hở ron', /\bho ron\b|\bron ho\b|\bchua cha ron\b|\bron\b/],
+    ['Sai kích thước', /\bsai kich thuoc\b|\bsai cao do\b|\bsai cot\b/], ['Trầy – mẻ', /\btray\b|\bxuoc\b|\bme\b|\bsut\b|\bbe goc\b|\bvo goc\b/],
+    ['Bộp', /\bbop\b|\brong\b/], ['Nứt', /\bnut\b/], ['Thấm', /\btham\b|\bri nuoc\b|\bdot\b|\bam moc\b/],
+    ['Lệch', /\blech\b|\bnghieng\b|\bkhong thang\b|\bxeo\b/], ['Bẩn', /\bban\b(?! cong)|\bchua ve sinh\b|\bdinh vua\b|\bdinh son\b/],
+    ['Thiếu', /\bthieu\b|\bchua lap\b|\bchua co\b/],
+]
+const PART_WORDS: [string, RegExp][] = [
+    ['Gạch nền', /\bgach nen\b|\bgach san\b|\bnen gach\b|\blat nen\b|\blat san\b/], ['Gạch ốp', /\bgach op\b|\bop tuong\b|\bop gach\b/],
+    ['Đá', /\bda (granite|marble|bep|cau thang|op|mat)\b|\bmat da\b|\bgranite\b|\bmarble\b/], ['Trần', /\btran\b|\bthach cao\b/],
+    ['Sơn', /\bson\b|\bba matit\b|\bmatit\b/], ['Cửa', /\bcua (di|so|go|nhom|kinh|chinh|phong|wc|cuon)\b|\bkhung bao\b|\bban le\b|\bcanh cua\b/],
+    ['Lan can', /\blan can\b|\btay vin\b/], ['Cầu thang', /\bcau thang\b|\bbac thang\b/],
+    ['Ống nước', /\bong nuoc\b|\bong thoat\b|\bthoat nuoc\b|\bvoi\b|\blavabo\b|\bbon cau\b/], ['Đèn', /\bbong den\b|\bden (led|tran|hat|ray|tuong)\b|\bden downlight\b/],
+    ['Điện', /\bo cam\b|\bcong tac\b|\bday dien\b|\bdien\b/], ['Tủ – nội thất', /\btu (bep|ao|go|lavabo|giay|ke)\b|\bnoi that\b/], ['Tường', /\btuong\b|\bvach\b/],
+]
+
+/** Đoán loại lỗi + cấu kiện từ câu nói ("gạch nền bộp 2 viên") để giám sát khỏi phải chạm. */
+export function detectKindPart(text: string | null | undefined): { kind?: string; part?: string } {
+    const t = ' ' + fold(text) + ' '
+    const kind = KIND_WORDS.find(([, re]) => re.test(t))?.[0]
+    const part = PART_WORDS.find(([, re]) => re.test(t))?.[0]
+    return { kind, part }
+}
+
+const FILLER = /\b(sua lai|sua di|xu ly( lai| lien)?|can|phai|nha|nhe|di|lai|chua dat|khong dat|xem lai|can xem|vi tri nay|cho nay|o day|loi|la|dang|de|giup|lien|ngay|va|thi|nay|cai|xem|bi|roi|nua|kieu|nhu|o|cho|voi|chut|ti|thu|kiem tra)\b/g
+/** Chi tiết chỉ toàn chữ đệm ("sửa lại nha", "chưa đạt cần xem") → nhắc nói rõ. */
+export const isVagueDetail = (text: string | null | undefined) => {
+    const t = fold(text); if (!t) return false
+    return t.replace(FILLER, ' ').replace(/[^a-z0-9]+/g, ' ').trim().length < 3
+}
+
+/** "Bộp" + "Gạch nền" + "2 viên sát cửa" → "Bộp gạch nền, 2 viên sát cửa". */
+export function composeTitle(kind?: string | null, part?: string | null, detail?: string | null): string {
+    const k = kind && kind !== 'Khác' ? kind : ''
+    const p = part && part !== 'Khác' ? part.toLowerCase() : ''
+    const head = [k, p].filter(Boolean).join(' ')
+    const d = String(detail ?? '').trim().replace(/^[,.;\s-]+/, '')
+    const out = [head, d].filter(Boolean).join(', ') || kind || part || ''
+    return out.charAt(0).toUpperCase() + out.slice(1)
+}
+
+/** Số thứ tự lỗi trong công trình: lỗi đã có số giữ nguyên; lỗi cũ chưa có số đánh theo thời gian tạo, nối sau. */
+export function numberIssues(issues: { id: string; createdAt?: string | null; no?: number | null }[]): Map<string, number> {
+    const m = new Map<string, number>()
+    const taken = new Set<number>()
+    for (const i of issues) if (i.no && i.no > 0) { m.set(i.id, i.no); taken.add(i.no) }
+    // Lỗi cũ (trước khi có số): đánh 1, 2, 3… theo thời gian tạo, bỏ qua số đã dùng → số không đổi khi thêm lỗi mới.
+    const legacy = issues.filter(i => !(i.no && i.no > 0)).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.id.localeCompare(b.id))
+    let n = 0
+    for (const i of legacy) { do n++; while (taken.has(n)); m.set(i.id, n) }
+    return m
+}
+export const nextIssueNo = (issues: { id: string; createdAt?: string | null; no?: number | null }[]) =>
+    Math.max(0, ...numberIssues(issues).values()) + 1
+
+/** Mã hiển thị: "#12" (có số) — lỗi rất cũ chưa qua allIssues thì dùng mã chữ. */
+export const issueTag = (i: Pick<SiteIssue, 'id' | 'no'>) => (i.no ? `#${i.no}` : defectCode(i.id))
+const floorRank = (f?: string | null) => { const k = DEFAULT_FLOORS.findIndex(x => fold(x) === fold(f)); return k < 0 ? 99 : k }
 
 export const CAUSES: { value: IssueCause; label: string }[] = [
     { value: 'tay_nghe', label: 'Tay nghề tổ' },
@@ -174,10 +245,13 @@ export const DEFAULT_FLOORS = ['Tầng trệt', 'Lửng', 'Lầu 1', 'Lầu 2', 
 export interface IssueRow { task: TaskLike & { subcontractor?: string | null }; issue: SiteIssue; team: string }
 
 /** Mọi lỗi của công trình, kèm hạng mục và đội (đội của lỗi, không có thì lấy tổ của hạng mục). */
-export const allIssues = (tasks: (TaskLike & { subcontractor?: string | null })[]): IssueRow[] =>
-    tasks.flatMap(task => asIssues(task).map(issue => ({ task, issue, team: (issue.team || task.subcontractor || '').trim() || NO_TEAM })))
+export const allIssues = (tasks: (TaskLike & { subcontractor?: string | null })[]): IssueRow[] => {
+    const rows = tasks.flatMap(task => asIssues(task).map(issue => ({ task, issue, team: (issue.team || task.subcontractor || '').trim() || NO_TEAM })))
+    const nos = numberIssues(rows.map(r => r.issue))
+    return rows.map(r => ({ ...r, issue: { ...r.issue, no: nos.get(r.issue.id) ?? null } }))
+}
 
-export interface IssueFilter { team?: string; taskId?: string; floor?: string; status?: 'open' | 'resolved' | 'all' | 'overdue' | 'waiting'; q?: string; today?: string }
+export interface IssueFilter { team?: string; taskId?: string; floor?: string; kind?: string; status?: 'open' | 'resolved' | 'all' | 'overdue' | 'waiting'; q?: string; today?: string }
 
 export function filterIssues(rows: IssueRow[], f: IssueFilter): IssueRow[] {
     const q = fold(f.q)
@@ -185,15 +259,24 @@ export function filterIssues(rows: IssueRow[], f: IssueFilter): IssueRow[] {
         (!f.team || fold(r.team) === fold(f.team)) &&
         (!f.taskId || r.task.id === f.taskId) &&
         (!f.floor || fold(r.issue.floor) === fold(f.floor)) &&
+        (!f.kind || fold(r.issue.kind || detectKindPart(r.issue.title).kind) === fold(f.kind)) &&
         (f.status === 'all' ? true
             : f.status === 'resolved' ? r.issue.status === 'RESOLVED'
             : f.status === 'waiting' ? isWaitingCheck(r.issue)
             : f.status === 'overdue' ? r.issue.status !== 'RESOLVED' && !!r.issue.dueDate && r.issue.dueDate < (f.today || todayLocal())
             : r.issue.status !== 'RESOLVED') &&
-        (!q || fold([r.issue.title, r.issue.area, r.issue.floor, r.task.name, r.team, defectCode(r.issue.id)].join(' ')).includes(q)))
+        (!q || matchesQuery(r, q)))
         .sort((a, b) => Number(a.issue.status === 'RESOLVED') - Number(b.issue.status === 'RESOLVED')
-            || String(a.issue.dueDate || '9999').localeCompare(String(b.issue.dueDate || '9999'))
-            || String(b.issue.createdAt).localeCompare(String(a.issue.createdAt)))
+            || floorRank(a.issue.floor) - floorRank(b.issue.floor)
+            || fold(a.issue.area).localeCompare(fold(b.issue.area))
+            || (a.issue.no || 0) - (b.issue.no || 0))
+}
+
+/** Tìm: "12" / "#12" ra đúng lỗi số 12; chữ thì tìm trong tên, vị trí, đội, hạng mục (không cần dấu). */
+function matchesQuery(r: IssueRow, q: string): boolean {
+    const num = /^#?\s*(\d{1,4})$/.exec(q)
+    if (num) return r.issue.no === Number(num[1])
+    return fold([r.issue.title, r.issue.kind, r.issue.part, r.issue.area, r.issue.floor, r.task.name, r.team, r.issue.no ? '#' + r.issue.no : '', defectCode(r.issue.id)].join(' ')).includes(q)
 }
 
 /** Giá trị đã dùng (không trùng, bỏ dấu khi so) — để làm chip chọn nhanh, giá trị hay dùng lên trước. */

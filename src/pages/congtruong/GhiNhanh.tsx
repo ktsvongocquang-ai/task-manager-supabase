@@ -4,7 +4,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import {
-    DEFAULT_FLOORS, allIssues, computeRow, defectCode, distinctValues, fold, splitWorkItems, todayLocal,
+    DEFAULT_FLOORS, allIssues, computeRow, distinctValues, issueTag, fold, splitWorkItems, todayLocal,
     type LogLike,
 } from './hangMucLogic'
 import { VoiceButton } from './VoiceInput'
@@ -337,7 +337,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         const payload = {
             project_id: projectId, date: today, entry_mode: 'full',
             work_item: names.join('; ') || null, today_summary: work.trim() || null, tomorrow_plan: tomorrow.trim() || null,
-            notes: [events.trim() ? `Sự kiện:\n${events.trim()}` : '', newIssues.length ? `Lỗi mới: ${newIssues.map(r => defectCode(r.issue.id)).join(', ')}` : ''].filter(Boolean).join('\n') || null,
+            notes: [events.trim() ? `Sự kiện:\n${events.trim()}` : '', newIssues.length ? `Lỗi mới: ${newIssues.map(r => issueTag(r.issue)).join(', ')}` : ''].filter(Boolean).join('\n') || null,
             main_workers: main ? Number(main) : null, sub_workers: sub ? Number(sub) : null,
             photo_urls: companyChosen.slice(0, 6).map(p => p.url), is_issue: newIssues.length > 0,
             status: 'pending', engineer_id: engineerId || null,
@@ -443,8 +443,8 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     <textarea value={events} onChange={e => setEvents(e.target.value)} rows={2} placeholder="Tự lấy từ ghi nhanh có nhãn Vật tư / An toàn" className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
                 </div>
                 {(newIssues.length > 0 || waiting.length > 0) && <div className="bg-white rounded-xl border border-slate-200 p-3 text-[13px] space-y-1">
-                    {newIssues.length > 0 && <p className="font-semibold text-rose-700">Lỗi mới hôm nay: {newIssues.map(r => defectCode(r.issue.id)).join(', ')}</p>}
-                    {waiting.length > 0 && <p className="font-semibold text-amber-700">Chờ kiểm: {waiting.map(r => defectCode(r.issue.id)).join(', ')}</p>}
+                    {newIssues.length > 0 && <p className="font-semibold text-rose-700">Lỗi mới hôm nay: {newIssues.map(r => issueTag(r.issue)).join(', ')}</p>}
+                    {waiting.length > 0 && <p className="font-semibold text-amber-700">Chờ kiểm: {waiting.map(r => issueTag(r.issue)).join(', ')}</p>}
                     <p className="text-slate-500">Tự đưa vào PDF kèm ảnh lỗi.</p>
                 </div>}
                 {companyPhotos.length > 0 && <div>

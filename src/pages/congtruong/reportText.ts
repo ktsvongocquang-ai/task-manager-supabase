@@ -1,4 +1,4 @@
-import { defectCode, locationOf, splitWorkItems, todayLocal, type SiteIssue } from './hangMucLogic'
+import { issueTag, locationOf, splitWorkItems, todayLocal, type SiteIssue } from './hangMucLogic'
 
 /**
  * SOẠN CHỮ CHO 3 LOẠI BÁO CÁO (thuần, không gọi mạng — test được).
@@ -66,7 +66,7 @@ export function clientText(p: { projectName: string; day: string; session: Sessi
     ].join('\n')
 }
 
-const issueLine = (r: IssueRowLike) => `• ${defectCode(r.issue.id)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
+const issueLine = (r: IssueRowLike) => `• ${issueTag(r.issue)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
 
 export const newToday = (rows: IssueRowLike[], day = todayLocal()) => rows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === day)
 export const waitingCheck = (rows: IssueRowLike[]) => rows.filter(r => r.issue.status === 'FIXING')
