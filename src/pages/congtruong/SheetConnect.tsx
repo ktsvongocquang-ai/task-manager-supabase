@@ -1,0 +1,54 @@
+import { useState } from 'react'
+import { Copy, Loader2, Sheet as SheetIcon, X } from 'lucide-react'
+import { supabase } from '../../services/supabase'
+
+/**
+ * KẾT NỐI GOOGLE SHEET TIẾN ĐỘ — Sheet là bản gốc (tên, ngày, % xong); app nhận về và ghi ngược số lỗi của từng hạng mục.
+ * Người quản lý chép đoạn mã, dán vào Tiện ích mở rộng → Apps Script của Sheet, chạy 1 lần.
+ */
+export const SheetConnect = ({ projectId, linked }: { projectId: string; linked: number }) => {
+    const [open, setOpen] = useState(false)
+    const [script, setScript] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [msg, setMsg] = useState('')
+
+    const load = async () => {
+        setOpen(true); setBusy(true); setMsg('')
+        try {
+            const { data } = await supabase.auth.getSession()
+            const res = await fetch(`/api/v1/sheet/script?project=${projectId}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
+            const j = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(j.error || 'Không lấy được đoạn mã')
+            setScript(j.script)
+        } catch (e) { setMsg(e instanceof Error ? e.message : 'Lỗi') }
+        setBusy(false)
+    }
+    const copy = async () => { try { await navigator.clipboard.writeText(script); setMsg('Đã chép. Dán vào Apps Script của Sheet.') } catch { setMsg('Không chép được — bôi đen đoạn mã rồi chép tay.') } }
+
+    return (
+        <>
+            <button onClick={load} className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg flex items-center gap-1.5">
+                <SheetIcon className="w-4 h-4" />{linked ? `Google Sheet · ${linked} hạng mục` : 'Kết nối Google Sheet'}
+            </button>
+            {open && <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setOpen(false)}>
+                <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center"><div className="flex-1 text-base font-bold text-slate-900">Tiến độ theo Google Sheet</div><button onClick={() => setOpen(false)} aria-label="Đóng"><X className="w-5 h-5 text-slate-500" /></button></div>
+                    <p className="text-sm text-slate-600">Sheet là bản gốc: sửa tên hạng mục, ngày, % xong trên Sheet. App tự nhận về và ghi lại vào Sheet số <b>lỗi mở · quá hạn · chờ kiểm</b> của từng hạng mục.</p>
+                    <ol className="text-sm text-slate-700 list-decimal pl-5 space-y-1">
+                        <li>Mở Sheet tiến độ của công trình này trên máy tính.</li>
+                        <li><b>Tiện ích mở rộng → Apps Script</b>, xoá hết chữ có sẵn, dán đoạn mã bên dưới, bấm Lưu.</li>
+                        <li>Chọn hàm <b>dqhSync</b>, bấm <b>Chạy</b>, cấp quyền khi Google hỏi.</li>
+                        <li>Tải lại Sheet: có menu <b>DQH</b> → <b>Bật tự đồng bộ 15 phút/lần</b>.</li>
+                    </ol>
+                    <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Đoạn mã chứa mã kết nối riêng của công trình này — không gửi cho người ngoài. App không tự xoá hạng mục nào; hạng mục không có trong Sheet được giữ nguyên.</p>
+                    {busy ? <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
+                        : script && <>
+                            <button onClick={copy} className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2"><Copy className="w-4 h-4" />Chép đoạn mã</button>
+                            <textarea readOnly value={script} rows={6} className="w-full text-[11px] font-mono border border-slate-200 rounded-lg p-2 bg-slate-50" onFocus={e => e.currentTarget.select()} />
+                        </>}
+                    {msg && <p className="text-sm text-slate-700">{msg}</p>}
+                </div>
+            </div>}
+        </>
+    )
+}

@@ -31,6 +31,7 @@ import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief } fr
 import { handleChatMessage } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
+import { verifySheet, syncFromSheet, sheetScript } from '../lib/core/sheetSync.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
 const WINDOW_MS = 60_000;
@@ -161,6 +162,22 @@ export default async function handler(req, res) {
       if (parts[1] === 'daily-report') return send(res, 200, await runDailyReport(q));
       if (parts[1] === 'weekly-report') return send(res, 200, await runWeeklyReport(q));
       return send(res, 404, { error: 'Không có job này' });
+    }
+
+    // Google Sheet tiến độ <-> app (Apps Script trong Sheet gọi vào bằng mã kết nối riêng của công trình).
+    if (route === 'sheet/sync') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const projectId = verifySheet(query.t);
+      if (limited('sheet:' + projectId)) return send(res, 429, { error: 'Đồng bộ quá dày, thử lại sau 1 phút' });
+      const b = await readJson(req);
+      return send(res, 200, await syncFromSheet(projectId, b?.rows));
+    }
+    // Người quản lý đăng nhập lấy đoạn Apps Script để dán vào Sheet.
+    if (route === 'sheet/script') {
+      const user = await authenticateUser(req);
+      const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý được kết nối Google Sheet' });
+      return send(res, 200, { script: sheetScript(String(query.project || ''), query.sheet ? String(query.sheet) : undefined) });
     }
 
     // Từ đây trở đi: khoá API của trợ lý AI.

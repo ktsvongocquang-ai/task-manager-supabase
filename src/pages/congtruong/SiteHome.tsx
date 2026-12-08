@@ -17,6 +17,7 @@ import { HangMucTab } from './HangMucTab'
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
 
 import { SIMPLE_MODE, isExternalSupervisor } from '../../utils/permissions'
+import { SheetConnect } from './SheetConnect'
 import { NhatKyList } from './NhatKyList'
 
 const CAN_MANAGE_ROLES = new Set(['Admin', 'Quản lý thi công', 'Quản lý thiết kế'])
@@ -122,6 +123,9 @@ export const SiteHome = () => {
         ? (assignedProjectIds ? (assignedProjectIds.length ? projects.filter(p => assignedProjectIds.includes(p.id)) : (external ? [] : projects)) : [])
         : projects, [isRestrictedRole, assignedProjectIds, projects, external])
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
+    // Công trình đã nối Google Sheet: tab Tiến độ chỉ hiện hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu).
+    const sheetLinked = tasks.filter(t => (t.tags || []).includes('sheet')).length
+    const progressTasks = sheetLinked ? tasks.filter(t => (t.tags || []).includes('sheet') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks
 
     useEffect(() => {
         if (!isRestrictedRole || !profile?.id) { setAssignedProjectIds(null); return }
@@ -619,12 +623,16 @@ export const SiteHome = () => {
                     )}
 
                     {tab === 'progress' && lean && !ganttOpen && (
-                        <div className="mt-3">
+                        <div className="mt-3 space-y-2">
+                            {canManage && <div className="flex items-center justify-between gap-2">
+                                <span className="text-[12px] text-slate-500">{sheetLinked ? 'Tiến độ lấy từ Google Sheet — sửa trên Sheet, app tự cập nhật.' : ''}</span>
+                                <SheetConnect projectId={selectedProjectId} linked={sheetLinked} />
+                            </div>}
                             <HangMucTab
                                 projectId={selectedProjectId}
                                 projectName={selectedProject?.name}
                                 authorName={profile?.full_name}
-                                tasks={tasks}
+                                tasks={progressTasks}
                                 canWrite={!!profile}
                                 canSeeMoney={canManage}
                                 onRefreshTask={refreshTask}
