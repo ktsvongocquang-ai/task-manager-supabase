@@ -43,12 +43,6 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const shotsRef = useRef<(Shot & { start: number; gone?: boolean })[]>([])
     useEffect(() => { shotsRef.current = shots }, [shots])
     const voice = useDictation()
-    // Quay lại từ màn Xem lại ("Chụp thêm"): thẻ video mới → gắn lại luồng camera
-    useEffect(() => {
-        if (!review && video.current && stream.current && video.current.srcObject !== stream.current) {
-            video.current.srcObject = stream.current; video.current.play().catch(() => { /* bỏ qua */ })
-        }
-    }, [review])
     const strip = useRef<HTMLDivElement>(null)
     useEffect(() => { strip.current?.scrollTo({ left: strip.current.scrollWidth, behavior: 'smooth' }) }, [shots.length])
     /** Chữ của từng ảnh = đoạn lời nói từ lúc chụp ảnh đó tới lúc chụp ảnh kế tiếp. */
@@ -56,18 +50,21 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const unavailable = useRef(onUnavailable)
     useEffect(() => { unavailable.current = onUnavailable }, [onUnavailable])
 
+    // Camera chỉ mở khi đang ở màn chụp. Sang màn Xem lại thì TẮT camera — iPhone khoá mic bàn phím khi trang còn giữ camera.
+    const opened = useRef(false)
     useEffect(() => {
+        if (review) return
         let dead = false
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
             .then(s => {
                 if (dead) { s.getTracks().forEach(t => t.stop()); return }
-                stream.current = s
+                stream.current = s; opened.current = true
                 if (video.current) { video.current.srcObject = s; video.current.play().catch(() => { /* bỏ qua */ }) }
                 setReady(true)
             })
-            .catch(() => { if (!dead) unavailable.current() })
-        return () => { dead = true; stream.current?.getTracks().forEach(t => t.stop()); stream.current = null }
-    }, [])
+            .catch(() => { if (!dead && !opened.current) unavailable.current() })
+        return () => { dead = true; stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setReady(false) }
+    }, [review])
 
     const shoot = () => {
         const v = video.current
@@ -118,7 +115,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 <button onClick={cancel} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5 text-slate-600" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                {isIos() && visible.some(v => !(edits[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: chạm ô chữ → bấm 🎤 trên bàn phím để đọc.</p>}
+                {isIos() && visible.some(v => !(edits[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói, hoặc chạm ô chữ rồi bấm 🎤 trên bàn phím.</p>}
                 {visible.map((s, i) => (
                     <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
                         <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
@@ -160,12 +157,13 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         <div className="w-full rounded-2xl bg-black/65 backdrop-blur px-3 py-2.5">
                             <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                                 <Mic className={`w-4 h-4 ${voice.on ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
-                                {voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic chưa bật'}
+                                {voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
                             <div className="mt-1 text-base leading-snug min-h-[1.5rem]">{curShot.text || <span className="text-white/40">…</span>}</div>
                         </div>
                     ) : <div className="rounded-2xl bg-black/50 px-3 py-2 text-[13px] text-white/85 text-center">{hint}</div>}
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
+                    {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                 </div>
             </div>
 

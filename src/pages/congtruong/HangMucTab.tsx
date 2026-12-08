@@ -335,7 +335,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
     const [msg, setMsg] = useState('')
     const [showExpenseForm, setShowExpenseForm] = useState(false)
     const [editId, setEditId] = useState<string | null>(null)
-    const [viewer, setViewer] = useState<{ urls: string[]; title: string } | null>(null)
+    const [viewer, setViewer] = useState<{ urls: string[]; title: string; caption?: string } | null>(null)
     const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '' })
 
     const setStage = async (next: Stage) => {
@@ -415,7 +415,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
 
     return (
         <div className="fixed inset-0 z-[65] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
-            {viewer && <PhotoViewer urls={viewer.urls} title={viewer.title} onClose={() => setViewer(null)} />}
+            {viewer && <PhotoViewer urls={viewer.urls} title={viewer.title} caption={viewer.caption} onClose={() => setViewer(null)} />}
             <div className="bg-slate-50 w-full sm:max-w-xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
@@ -471,8 +471,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                     <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
                                         <div className="flex gap-3">
                                             <div className="flex gap-1.5 shrink-0">
-                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi` })} />
-                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa` })} />
+                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · ') })} />
+                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa`, caption: i.title || '' })} />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
                                                 <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i.id)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>

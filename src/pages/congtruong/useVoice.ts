@@ -21,10 +21,11 @@ const getCtor = (): RecCtor | null => {
     return w.SpeechRecognition || w.webkitSpeechRecognition || null
 }
 
-let sharedIos: Rec | null = null
-/** iPhone (Safari) chỉ trả chữ cho LƯỢT NGHE ĐẦU TIÊN của trang. Đã dùng 1 lượt → các lần sau chuyển sang mic của bàn phím. */
-const iosState = { used: false }
-const markIosUsed = () => { iosState.used = true }
+/** Mỗi trang chỉ 1 bộ nghe chạy tại 1 thời điểm (iPhone từ chối bộ thứ 2 nếu bộ trước chưa tắt hẳn). */
+const live: { r: Rec | null } = { r: null }
+const killLive = () => { const r = live.r; live.r = null; if (r) { try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ } } }
+const nowMs = () => Date.now()
+const setLive = (r: Rec | null) => { live.r = r }
 export const IOS_KEYBOARD_HINT = 'iPhone: bấm 🎤 trên bàn phím để nói (bàn phím đã mở ở ô chữ).'
 export const isIos = () => IS_IOS
 
@@ -47,19 +48,10 @@ export function useVoice(onFallback?: () => void) {
         cb.current = onText
         const Ctor = getCtor()
         if (!Ctor) { setHint('Máy này chưa nói được trong app. Chạm vào ô chữ rồi bấm 🎤 trên bàn phím để nói.'); fb.current?.(); return }
-        if (IS_IOS && iosState.used) { setHint(IOS_KEYBOARD_HINT); fb.current?.(); return }
-        if (IS_IOS) markIosUsed()
         setHint('')
-        // iPhone: tạo bộ nghe mới lần 2 thì Safari bật mic nhưng không trả chữ → dùng lại đúng 1 bộ nghe cho cả trang.
-        let r: Rec
-        if (IS_IOS) {
-            if (!sharedIos) sharedIos = new Ctor()
-            r = sharedIos
-            try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ }
-        } else {
-            try { (rec.current as unknown as { abort?: () => void })?.abort?.() } catch { /* bỏ qua */ }
-            r = new Ctor()
-        }
+        // Tắt hẳn bộ nghe đang chạy (của nút này hoặc của máy ảnh) rồi mới bật bộ mới
+        killLive()
+        const r: Rec = new Ctor()
         rec.current = null
         r.lang = 'vi-VN'; r.continuous = !IS_IOS; r.interimResults = true
         const done = new Set<number>()
@@ -79,10 +71,10 @@ export function useVoice(onFallback?: () => void) {
             if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') setHint('Chưa cho phép micro. Mở cài đặt trình duyệt, cho phép micro cho app.')
             else if (e?.error && e.error !== 'no-speech' && e.error !== 'aborted') setHint('Không nghe rõ, bấm nói lại.')
         }
-        r.onend = () => { if (rec.current === r) { rec.current = null; clearWatch(); setOn(false); setInterim('') } }
+        r.onend = () => { if (live.r === r) setLive(null); if (rec.current === r) { rec.current = null; clearWatch(); setOn(false); setInterim('') } }
         const go = () => {
             rec.current = r
-            r.start(); setOn(true)
+            r.start(); setLive(r); setOn(true)
             // 8 giây không ra chữ nào (iPhone hay bị) → tắt, chuyển sang mic của bàn phím — cách này iPhone luôn chạy.
             clearWatch()
             watch.current = setTimeout(() => {
@@ -126,10 +118,8 @@ export function joinResults(list: string[]): string {
 }
 
 /**
- * NGHE LIÊN TỤC CẢ ĐỢT CHỤP — chỉ bật mic 1 lần (lần chụp đầu), nghe suốt tới khi bấm Xong.
+ * NGHE CẢ ĐỢT CHỤP — mic bật ở lần chụp đầu; máy tự ngắt thì tự bật lại, không được thì lần bấm chụp kế tiếp bật lại.
  * Mỗi lần chụp đánh dấu vị trí trong lời nói: chữ nói sau lần chụp nào thuộc ảnh đó.
- * Lý do: iPhone chỉ trả chữ cho phiên nghe đầu tiên của trang — bật/tắt mic từng ảnh thì từ ảnh 2 không ra chữ.
- * Phiên bị máy tự ngắt (im lặng lâu) thì tự bật lại, chữ cũ giữ nguyên.
  */
 export function useDictation() {
     const rec = useRef<Rec | null>(null)
@@ -143,44 +133,56 @@ export function useDictation() {
     const [text, setText] = useState('')
     const [on, setOn] = useState(false)
     const [hint, setHint] = useState('')
+    const [diag, setDiag] = useState('')
+    const sess = useRef(0)
+    const quick = useRef(0)
 
     const full = () => [base.current, cur.current].filter(Boolean).join(' ')
 
     const begin = () => {
         const Ctor = getCtor()
         if (!Ctor) { setHint('Máy này chưa nghe giọng nói trong app — gõ mô tả sau khi bấm Xong.'); return false }
-        if (IS_IOS && iosState.used) { setHint('Đọc mô tả từng ảnh ở bước xem lại (bấm Xong) bằng mic bàn phím.'); return false }
-        if (IS_IOS) markIosUsed()
+        killLive()
         const r = new Ctor()
+        const t0 = nowMs(); let got = false
+        sess.current++
         r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
         r.onresult = e => {
             if (rec.current !== r) return
             const list: string[] = []
             for (let i = 0; i < e.results.length; i++) list.push(e.results[i][0].transcript)
+            got = true; quick.current = 0
             curSegs.current = list
             cur.current = joinResults(list)
             setText(full())
         }
         r.onerror = e => {
-            if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') { want.current = false; setHint('Chưa cho phép micro. Mở cài đặt Safari → cho phép micro cho trang này.') }
+            setDiag(`lượt ${sess.current}: ${e?.error || 'lỗi'}`)
+            if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+                // Lượt đầu bị chặn = chưa cấp quyền. Các lượt sau bị chặn = máy đòi 1 cú chạm → lần bấm chụp kế tiếp sẽ bật lại.
+                if (sess.current <= 1) { want.current = false; setHint('Chưa cho phép micro. Bấm "aA" trên thanh địa chỉ → Cài đặt trang web → Micro → Cho phép.') }
+                else quick.current = 99
+            }
         }
         r.onend = () => {
             if (rec.current !== r) return
             base.current = full(); cur.current = ''; rec.current = null
             baseSegs.current = [...baseSegs.current, ...curSegs.current]; curSegs.current = []
-            // iPhone không mở lại được lượt nghe thứ 2 → báo để đọc mô tả ở bước xem lại
-            if (want.current && IS_IOS) { setOn(false); setHint('iPhone chỉ nghe được 1 lượt — cứ chụp tiếp, bấm Xong rồi đọc mô tả từng ảnh bằng mic bàn phím.') }
-            else if (want.current) setTimeout(() => { if (want.current && !rec.current) begin() }, 250)
+            if (live.r === r) setLive(null)
+            // Máy tự ngắt (im lặng, hết câu) → tự bật lại. Bật lại mà tắt ngay 3 lần liền thì thôi, chờ lần bấm chụp kế tiếp bật.
+            if (!got && nowMs() - t0 < 1500) quick.current++
+            if (want.current && quick.current < 3) setTimeout(() => { if (want.current && !rec.current) begin() }, 300)
             else setOn(false)
         }
         rec.current = r
-        try { r.start(); setOn(true); setHint(''); return true } catch { rec.current = null; return false }
+        try { r.start(); setLive(r); setOn(true); setHint(''); return true } catch (err) { rec.current = null; setOn(false); setDiag(`lượt ${sess.current}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`); return false }
     }
 
     /** Gọi trong cú chạm (iPhone chỉ cho bật mic khi người dùng vừa chạm). Trả về vị trí đánh dấu hiện tại. */
     const mark = (): number => {
         want.current = true
-        if (!rec.current) begin()
+        // Trong cú chạm chụp: mic đang tắt thì bật lại ngay (cú chạm cho phép iPhone mở mic)
+        if (!rec.current) { quick.current = 0; begin() }
         return IS_IOS ? full().length : baseSegs.current.length + curSegs.current.length
     }
     /** Chữ giữa 2 mốc (mốc sau = null: tới hết). */
@@ -199,5 +201,5 @@ export function useDictation() {
     })
     const cancel = () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null; setOn(false) }
     useEffect(() => () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } }, [])
-    return { text, on, hint, mark, finish, cancel, between }
+    return { text, on, hint, diag, mark, finish, cancel, between }
 }
