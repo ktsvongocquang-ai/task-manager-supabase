@@ -12,7 +12,7 @@ import { appendSpoken } from './voiceText'
 import { pendingNotes, saveQuickNote } from './noteStore'
 import {
     INTERNAL_TAGS, NOTE_TAGS, SESSION_LABEL, clientText, companySections, companyShortText, inSession, isInternal, newToday, parseNoteText,
-    safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, type Session,
+    safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, markClientSent, type Session,
 } from './reportText'
 import { buildDefectPdf, shareOrDownloadPdf } from './defectPdf'
 import { buildDiaryPdf } from './diaryPdf'
@@ -264,6 +264,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         const files = (await Promise.all(clientChosen.map((p, i) => urlToFile(p.url, `${safeFileName(projectName)} ${today} ${i + 1}`)))).filter(Boolean) as File[]
         const r = await shareFiles(files, text)
         setBusy('')
+        if (r !== 'cancelled' && session !== 'ca_ngay') markClientSent(projectId, today, session)
         if (r === 'fallback') setMsg('Máy này không gửi ảnh thẳng được. Chữ đã copy sẵn, dán vào Zalo; ảnh gửi từ thư viện.')
         else if (r === 'shared') setMsg('Đã gửi. Nếu Zalo chỉ hiện ảnh, dán chữ (đã copy sẵn) vào khung chat.')
     }

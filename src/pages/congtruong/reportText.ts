@@ -107,3 +107,15 @@ export function teamsWithOpen(rows: IssueRowLike[], day = todayLocal()) {
 
 export const safeFileName = (s: string) =>
     s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim()
+
+/** Đã gửi báo cáo khách buổi này chưa (nhớ trên máy người gửi). */
+const sentKey = (projectId: string, day: string, s: Session) => `dqh.khach.${projectId}.${day}.${s}`
+export const markClientSent = (projectId: string, day: string, s: Session) => { try { localStorage.setItem(sentKey(projectId, day, s), String(Date.now())) } catch { /* bỏ qua */ } }
+export const clientSent = (projectId: string, day: string, s: Session) => { try { return !!localStorage.getItem(sentKey(projectId, day, s)) } catch { return false } }
+/** Giờ nhắc gửi chủ nhà: 11:00–13:00 (buổi sáng) và 16:30–19:00 (buổi chiều). */
+export const clientDue = (d = new Date()): Session | null => {
+    const m = d.getHours() * 60 + d.getMinutes()
+    if (m >= 660 && m < 780) return 'sang'
+    if (m >= 990 && m < 1140) return 'chieu'
+    return null
+}

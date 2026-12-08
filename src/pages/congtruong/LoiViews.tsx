@@ -142,7 +142,8 @@ export const CaptureIssue = ({ projectId, tasks, fixedTask, onSaved, onClose }: 
     const save = async (keepGoing: boolean) => {
         if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); return }
         if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
-        if (!photos.length && !title.trim()) { setErr('Chụp ít nhất 1 ảnh hoặc ghi mô tả.'); return }
+        if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
+        if (!title.trim()) { setErr('Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
         setSaving(true); setErr(''); setNote('')
         const issue: SiteIssue = {
             id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

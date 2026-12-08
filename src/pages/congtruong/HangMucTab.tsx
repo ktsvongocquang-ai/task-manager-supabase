@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Plus, Receipt, Users, X } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Plus, Receipt, Send, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import {
@@ -12,6 +12,7 @@ import { uploadIssuePhoto } from './loiUpload'
 import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
+import { clientDue, clientSent, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { useAuthStore } from '../../store/authStore'
 
@@ -35,6 +36,10 @@ interface Props {
     /** Mở form viết nhật ký mới. */
     /** Bỏ trống = không có form nhật ký đầy đủ (giám sát ngoài). */
     onOpenDiary?: () => void
+    /** Bản gọn: 'today' = Ghi nhanh · Chụp lỗi · Báo cáo + danh sách lỗi; 'progress' = danh sách hạng mục (timeline). */
+    mode?: 'all' | 'today' | 'progress'
+    /** Mở trình sửa timeline đầy đủ (Gantt) — chỉ quản lý. */
+    onOpenGantt?: () => void
 }
 
 type Filter = 'issue' | 'running' | 'all'
@@ -50,13 +55,13 @@ async function updateTaskFields(taskId: string, fields: Partial<Pick<SupabaseTas
     return error ? error.message : null
 }
 
-export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, canWrite, canSeeMoney, onRefreshTask, onOpenDiary }: Props) => {
+export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, canWrite, canSeeMoney, onRefreshTask, onOpenDiary, mode = 'all', onOpenGantt }: Props) => {
     const [logs, setLogs] = useState<LogLike[]>([])
     const [expenses, setExpenses] = useState<Expense[]>([])
     const [loading, setLoading] = useState(true)
-    const [filter, setFilter] = useState<Filter>('issue')
+    const [filter, setFilter] = useState<Filter>(mode === 'progress' ? 'all' : 'issue')
     const [openId, setOpenId] = useState<string | null>(null)
-    const [view, setView] = useState<'hangmuc' | 'loi'>('hangmuc')
+    const [view, setView] = useState<'hangmuc' | 'loi'>(mode === 'today' ? 'loi' : 'hangmuc')
     const [loiFilter, setLoiFilter] = useState<IssueFilter | undefined>(undefined)
     const [loiKey, setLoiKey] = useState(0)
     /** undefined = đóng, null = chọn hạng mục trong form, task = chụp cho đúng hạng mục đó */
@@ -145,6 +150,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     return (
         <div className="space-y-3">
             {/* ── HÔM NAY ── */}
+            {mode !== 'progress' && <>
             {canWrite && <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => setQuickOpen(true)} className="py-3.5 rounded-2xl bg-slate-900 text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
                     <Camera className="w-6 h-6" />Ghi nhanh
@@ -157,6 +163,10 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     {diaryToday && <span className="absolute top-1.5 right-1.5 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" />NK</span>}
                 </button>
             </div>}
+            {canWrite && (() => { const due = clientDue(); return due && !clientSent(projectId, today, due) ? (
+                <button onClick={() => setReportOpen(true)} className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 text-left">
+                    <Send className="w-4 h-4 shrink-0" /><span className="flex-1">Chưa gửi chủ nhà {SESSION_LABEL[due]} — bấm để gửi (chữ + ảnh).</span>
+                </button>) : null })()}
             {pendingNote > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pendingNote} ghi nhanh — có sóng app tự gửi.
             </div>}
@@ -167,7 +177,11 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
             </div>
-            {running.length > 0 && view === 'hangmuc' && (
+            </>}
+            {mode === 'progress' && onOpenGantt && (
+                <div className="flex justify-end"><button onClick={onOpenGantt} className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-3 py-2 rounded-lg">Sửa timeline (Gantt) →</button></div>
+            )}
+            {running.length > 0 && view === 'hangmuc' && mode === 'all' && (
                 <div className="bg-white rounded-xl border border-slate-200">
                     <div className="px-3 pt-2.5 pb-1 text-[11px] font-semibold text-slate-500">Việc đang chạy</div>
                     {running.map(({ task, row }) => (
@@ -181,7 +195,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 </div>
             )}
 
-            {canSeeMoney && (
+            {canSeeMoney && mode !== 'today' && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <Stat label="Hạng mục xong" value={`${doneCount}/${items.length}`} />
                     <Stat label="Lỗi đang mở" value={String(totals.open)} warn={totals.open > 0} />
@@ -190,11 +204,12 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 </div>
             )}
 
-            <div className="flex p-1 bg-slate-100 rounded-xl">
+            {mode === 'all' && <div className="flex p-1 bg-slate-100 rounded-xl">
                 {([['hangmuc', 'Hạng mục'], ['loi', `Lỗi · ${totals.open} đang mở`]] as const).map(([v, label]) => (
                     <button key={v} onClick={() => v === 'loi' ? openLoi() : setView(v)} className={`flex-1 py-2 text-sm font-bold rounded-lg ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
                 ))}
-            </div>
+            </div>}
+            {mode === 'today' && <p className="text-[12px] font-semibold text-slate-500 px-1 pt-1">Lỗi · {totals.open} đang mở</p>}
 
             {view === 'loi' ? (
                 <IssueListView key={loiKey} tasks={tasks} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} />
