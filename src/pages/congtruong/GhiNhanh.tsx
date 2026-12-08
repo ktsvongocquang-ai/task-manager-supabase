@@ -8,6 +8,8 @@ import {
     type LogLike,
 } from './hangMucLogic'
 import { VoiceButton } from './VoiceInput'
+import { InAppCamera } from './InAppCamera'
+import { canUseInAppCamera, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 import { pendingNotes, saveQuickNote } from './noteStore'
 import {
@@ -26,7 +28,9 @@ import { buildDiaryPdf } from './diaryPdf'
 
 export type DayLog = LogLike & { entry_mode?: string | null; notes?: string | null; photo_urls?: string[] | null; created_at?: string | null; today_summary?: string | null; tomorrow_plan?: string | null }
 
-const MAX_PHOTOS = 4
+const MAX_PHOTOS = 20
+/** Máy này không mở được camera trong app (đã thử 1 lần) → các lần sau dùng camera của máy. */
+let camBroken = false
 
 const lastKey = (p: string) => `dqh.nhanh.last.${p}`
 const readLast = (p: string): { task?: string; floor?: string } => { try { return JSON.parse(localStorage.getItem(lastKey(p)) || '{}') } catch { return {} } }
@@ -82,7 +86,15 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     const textRef = useRef<HTMLTextAreaElement>(null)
 
     // Mở là bật camera luôn (máy nào chặn thì vẫn có nút Chụp to bên dưới)
-    useEffect(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
+    // Máy ảnh trong app (chụp + nói trên 1 màn). Không mở được → dùng camera của máy như cũ.
+    const [cam, setCam] = useState(() => !camBroken && canUseInAppCamera())
+    useEffect(() => { if (camBroken || !canUseInAppCamera()) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
+    const openCam = () => { if (!camBroken && canUseInAppCamera()) setCam(true); else try { camRef.current?.click() } catch { /* bỏ qua */ } }
+    const fromCam = (shots: Shot[]) => {
+        setCam(false)
+        if (!shots.length) return
+        setPhotos(p => { setSel(p.length + shots.length - 1); return [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text }))] })
+    }
 
     const taskOpts = useMemo(() => {
         const running = tasks.filter(t => computeRow(t, [], [], today).running).map(t => t.name)
@@ -134,11 +146,14 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
         if (!keepGoing) { onClose(); return }
         setPhotos([]); setSel(0); setText(''); setTag(''); setCount(c => c + items.length)
         setNote(res.status === 'queued' ? 'Đã lưu trên máy (mất sóng), có sóng tự gửi.' : 'Đã lưu, đang gửi nền. Chụp tiếp.')
-        setTimeout(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, 50)
+        setTimeout(openCam, 50)
     }
     const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); onClose() }
 
     return (
+        <>
+        {cam && <InAppCamera title="Ghi nhanh" hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
+            onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <Sheet onClose={close}
             title={<>Ghi nhanh{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
             footer={<>
@@ -158,7 +173,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                     )
                 })}
                 {photos.length < MAX_PHOTOS && <>
-                    <label className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-400 bg-white flex flex-col items-center justify-center text-[12px] text-slate-700 font-semibold cursor-pointer">
+                    <label onClick={e => { if (!camBroken && canUseInAppCamera()) { e.preventDefault(); setCam(true) } }} className="w-20 h-20 rounded-xl border-2 border-dashed border-slate-400 bg-white flex flex-col items-center justify-center text-[12px] text-slate-700 font-semibold cursor-pointer">
                         {busyPhoto ? <Loader2 className="w-6 h-6 animate-spin" /> : <><Camera className="w-6 h-6 mb-0.5" />Chụp</>}
                         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
                     </label>
@@ -195,6 +210,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
             </button>
             {err && <p className="text-sm text-rose-600">{err}</p>}
         </Sheet>
+        </>
     )
 }
 

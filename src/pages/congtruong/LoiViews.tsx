@@ -11,6 +11,8 @@ import {
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { saveIssue } from './issueStore'
 import { VoiceButton } from './VoiceInput'
+import { InAppCamera } from './InAppCamera'
+import { canUseInAppCamera, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 
 const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở ron', 'Sai kích thước', 'Trầy xước', 'Thấm', 'Bẩn – chưa vệ sinh', 'Thiếu chi tiết']
@@ -21,7 +23,7 @@ const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở 
  * App nhớ tầng/khu vực/đội lần trước, nên đi tiếp trong cùng khu chỉ cần chụp + Lưu.
  */
 
-const MAX_PHOTOS = 3
+const MAX_PHOTOS = 30
 
 const lastKey = (projectId: string) => `dqh.loi.last.${projectId}`
 type Last = { floor?: string; area?: string; team?: string }
@@ -83,7 +85,9 @@ interface CaptureProps {
     authorName?: string
 }
 
-type LocalPhoto = { blob: Blob; url: string }
+type LocalPhoto = { blob: Blob; url: string; text?: string }
+/** Máy không mở được camera trong app (đã thử) → dùng camera của máy. */
+let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
 type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 
@@ -111,8 +115,14 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [pdfBusy, setPdfBusy] = useState(false)
     const camRef = useRef<HTMLInputElement>(null)
     const titleRef = useRef<HTMLTextAreaElement>(null)
-    // Mở là bật camera luôn
-    useEffect(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
+    // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
+    const [cam, setCam] = useState(() => !camBroken && canUseInAppCamera())
+    useEffect(() => { if (camBroken || !canUseInAppCamera()) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
+    const openCam = () => { if (!camBroken && canUseInAppCamera()) setCam(true); else try { camRef.current?.click() } catch { /* bỏ qua */ } }
+    const fromCam = (shots: Shot[]) => {
+        setCam(false)
+        if (shots.length) setPhotos(p => [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text }))])
+    }
 
     // Ảnh chỉ nén và giữ trên máy — tải lên lúc Lưu (mất sóng thì vào hàng chờ), không bắt chờ mạng lúc chụp.
     const pick = async (files: FileList | null) => {
@@ -151,32 +161,50 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     })()
     const task = tasks.find(t => t.id === taskId) || null
 
+    /** Ảnh chụp bằng máy ảnh trong app có lời nói riêng: mỗi ảnh có lời = 1 lỗi; ảnh không nói gì đi kèm lỗi ngay trước nó. */
+    const groups = useMemo(() => {
+        const g: { photos: LocalPhoto[]; text: string }[] = []
+        for (const p of photos) {
+            if ((p.text || '').trim() || !g.length) g.push({ photos: [p], text: (p.text || '').trim() })
+            else g[g.length - 1].photos.push(p)
+        }
+        return g
+    }, [photos])
+
     const save = async (keepGoing: boolean) => {
         if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); return }
         if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
-        if (!title.trim()) { setErr('Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
+        const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
+        if (groups.some(g => !titleOf(g))) { setErr('Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
         setSaving(true); setErr(''); setNote('')
-        const issue: SiteIssue = {
-            id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            title: title.trim(), status: 'OPEN', severity, createdAt: new Date().toISOString(),
-            dueDate: due || null, team: team.trim(), cause: cause || null,
-            floor: floor.trim() || null, area: area.trim() || null,
+        let nextBatch = [...batch]
+        let status: 'sent' | 'queued' = 'sent'
+        for (const g of groups) {
+            const issue: SiteIssue = {
+                id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                title: titleOf(g), status: 'OPEN', severity, createdAt: new Date().toISOString(),
+                dueDate: due || null, team: team.trim(), cause: cause || null,
+                floor: floor.trim() || null, area: area.trim() || null,
+            }
+            const res = await saveIssue({ projectId, taskId: task.id, taskName: task.name, issue, blobs: g.photos.map(p => p.blob) })
+            if (res.status === 'error') { setSaving(false); setBatch(nextBatch); setErr('Không lưu được: ' + res.error); return }
+            if (res.status === 'queued') status = 'queued'
+            const urls = g.photos.map(p => p.url)
+            nextBatch = [...nextBatch, { taskName: task.name, issue: { ...issue, photos: urls }, urls }]
+            // bỏ ảnh đã lưu khỏi danh sách (lỗi giữa chừng thì phần chưa lưu vẫn còn)
+            setPhotos(ps => ps.filter(p => !urls.includes(p.url)))
         }
-        const res = await saveIssue({ projectId, taskId: task.id, taskName: task.name, issue, blobs: photos.map(p => p.blob) })
         setSaving(false)
-        if (res.status === 'error') { setErr('Không lưu được: ' + res.error); return }
-        writeLast(projectId, { floor, area, team })
-        onSaved(task.id, res.status)
-        const urls = photos.map(p => p.url)
-        const nextBatch = [...batch, { taskName: task.name, issue: { ...issue, photos: urls }, urls }]
         setBatch(nextBatch)
+        writeLast(projectId, { floor, area, team })
+        onSaved(task.id, status)
         // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt.
-        if (!keepGoing && nextBatch.length < 2) { urls.forEach(u => URL.revokeObjectURL(u)); onClose(); return }
+        if (!keepGoing && nextBatch.length < 2) { nextBatch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose(); return }
         // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả (ảnh giữ lại cho PDF đợt này)
-        setPhotos([]); setTitle(''); setCause(''); setSavedCount(n => n + 1)
-        setNote(keepGoing ? (res.status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : 'Đã lưu. Chụp lỗi tiếp theo.') : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
-        if (keepGoing) setTimeout(() => { try { camRef.current?.click() } catch { /* bỏ qua */ } }, 50)
+        setTitle(''); setCause(''); setSavedCount(n => n + groups.length)
+        setNote(keepGoing ? (status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : `Đã lưu ${groups.length > 1 ? groups.length + ' lỗi' : ''}. Chụp lỗi tiếp theo.`) : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
+        if (keepGoing) setTimeout(openCam, 50)
     }
 
     const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); batch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose() }
@@ -199,6 +227,9 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     }
 
     return (
+        <>
+        {cam && <InAppCamera title="Chụp lỗi" hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+            onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2">
@@ -209,15 +240,17 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 <div className="p-4 space-y-4">
                     {note && <p className="text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">{note}</p>}
                     {/* 1. Ảnh */}
-                    <div className="flex gap-2">
+                    {groups.length > 1 && <p className="text-[13px] font-semibold text-[#7A1216]">Sẽ lưu thành {groups.length} lỗi — mỗi ảnh có lời nói là 1 lỗi, ảnh không nói đi kèm lỗi trước nó.</p>}
+                    <div className="flex gap-2 flex-wrap">
                         {photos.map((p, i) => (
                             <div key={p.url} className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200">
                                 <img src={p.url} alt={`Ảnh lỗi ${i + 1}`} className="w-full h-full object-cover" />
+                                {p.text && <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[10px] leading-tight px-1 py-0.5 line-clamp-2">{p.text}</span>}
                                 <button onClick={() => removePhoto(p.url)} className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-4 h-4" /></button>
                             </div>
                         ))}
                         {photos.length < MAX_PHOTOS && <>
-                            <label className="w-24 h-24 rounded-xl border-2 border-dashed border-[#7A1216]/40 bg-white flex flex-col items-center justify-center text-[12px] text-[#7A1216] font-semibold cursor-pointer">
+                            <label onClick={e => { if (!camBroken && canUseInAppCamera()) { e.preventDefault(); setCam(true) } }} className="w-24 h-24 rounded-xl border-2 border-dashed border-[#7A1216]/40 bg-white flex flex-col items-center justify-center text-[12px] text-[#7A1216] font-semibold cursor-pointer">
                                 {busyPhoto ? <Loader2 className="w-6 h-6 animate-spin" /> : <><Camera className="w-6 h-6 mb-1" />Chụp</>}
                                 <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files); e.target.value = '' }} />
                             </label>
@@ -325,6 +358,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 </div>
             </div>
         </div>
+        </>
     )
 }
 
