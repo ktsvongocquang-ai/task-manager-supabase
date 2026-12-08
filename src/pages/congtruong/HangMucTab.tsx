@@ -156,10 +156,10 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {mode !== 'progress' && <>
             {canWrite && <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => setQuickOpen(true)} className="py-3.5 rounded-2xl bg-slate-900 text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
-                    <Camera className="w-6 h-6" />Ghi nhanh
+                    <Camera className="w-6 h-6" />Ghi nhanh<span className="text-[10px] font-medium opacity-70 -mt-1">tiến độ, hiện trạng</span>
                 </button>
                 <button onClick={() => setCapture(null)} className="py-3.5 rounded-2xl bg-[#7A1216] text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
-                    <AlertTriangle className="w-6 h-6" />Chụp lỗi
+                    <AlertTriangle className="w-6 h-6" />Chụp lỗi<span className="text-[10px] font-medium opacity-80 -mt-1">việc đội phải sửa</span>
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
                     <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
@@ -247,7 +247,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId}
                     onClose={() => setQuickOpen(false)}
                     onSwitchToIssue={() => { setQuickOpen(false); setCapture(null) }}
-                    onSaved={status => setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu.')} />
+                    onSaved={status => setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu ghi nhanh — xem, sửa ở tab Nhật ký.')} />
             )}
             {reportOpen && (
                 <DayReport projectId={projectId} projectName={projectName} authorName={authorName} engineerId={engineerId}
