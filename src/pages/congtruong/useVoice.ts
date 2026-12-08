@@ -25,6 +25,7 @@ const getCtor = (): RecCtor | null => {
 const live: { r: Rec | null } = { r: null }
 const killLive = () => { const r = live.r; live.r = null; if (r) { try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ } } }
 const nowMs = () => Date.now()
+const words = (t: string) => t.trim().split(/\s+/).filter(Boolean)
 const setLive = (r: Rec | null) => { live.r = r }
 export const IOS_KEYBOARD_HINT = 'iPhone: bấm 🎤 trên bàn phím để nói (bàn phím đã mở ở ô chữ).'
 export const isIos = () => IS_IOS
@@ -183,11 +184,12 @@ export function useDictation() {
         want.current = true
         // Trong cú chạm chụp: mic đang tắt thì bật lại ngay (cú chạm cho phép iPhone mở mic)
         if (!rec.current) { quick.current = 0; begin() }
-        return IS_IOS ? full().length : baseSegs.current.length + curSegs.current.length
+        // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → đánh mốc theo SỐ TỪ (không cắt giữa từ, không lệch khi máy sửa dấu/viết hoa)
+        return IS_IOS ? words(full()).length : baseSegs.current.length + curSegs.current.length
     }
     /** Chữ giữa 2 mốc (mốc sau = null: tới hết). */
     const between = (a: number, b: number | null): string => IS_IOS
-        ? full().slice(a, b ?? undefined)
+        ? words(full()).slice(a, b ?? undefined).join(' ')
         : [...baseSegs.current, ...curSegs.current].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
     /** Dừng nghe, chờ câu cuối được chốt rồi trả toàn bộ chữ. */
     const finish = (): Promise<string> => new Promise(res => {
