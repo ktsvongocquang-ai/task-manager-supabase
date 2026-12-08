@@ -6,7 +6,6 @@
 #           -> nạp vào VPS -> chép file storage qua API -> đối chiếu số dòng.
 set -uo pipefail
 
-OLD_HOST="yiuokvszyaqqjksshybn.supabase.co"
 NEW_BASE="https://api.dqhsever.cloud"
 SB_DIR=/docker/supabase
 W=/root/mig
@@ -17,21 +16,22 @@ log() { printf '\n== %s\n' "$*"; }
 SERVICE_KEY=$(grep -E '^SERVICE_ROLE_KEY=' "$SB_DIR/.env" | cut -d= -f2-)
 [ -n "$SERVICE_KEY" ] || { echo "Không đọc được SERVICE_ROLE_KEY trên VPS"; exit 1; }
 
-OLD_USER="postgres.yiuokvszyaqqjksshybn"
-OLD_POOLER="aws-1-ap-southeast-1.pooler.supabase.com:5432"
 if [ -z "${OLD_DB:-}" ]; then
-  echo "Nhập MẬT KHẨU DATABASE Supabase cũ (Project Settings > Database; quên thì bấm Reset database password)."
-  read -rsp "Gõ mật khẩu (hoặc dán cả chuỗi postgresql://...) rồi Enter, chữ sẽ không hiện ra: " OLD_PW; echo
+  echo "Dán CHUỖI KẾT NỐI Supabase cũ: Connect > Direct > Session pooler > nút copy cạnh chuỗi postgresql://... (đã có mật khẩu)."
+  read -rsp "Dán rồi Enter, chữ sẽ không hiện ra: " OLD_PW; echo
   OLD_PW=$(printf '%s' "$OLD_PW" | tr -d '\r\n' | sed 's/^ *//;s/ *$//')
   case "$OLD_PW" in
     postgres://*|postgresql://*) OLD_DB="$OLD_PW" ;;  # dán cả chuỗi kết nối (nút Copy trong Supabase) cũng được
-    *) ENC=$(OLD_PW="$OLD_PW" python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["OLD_PW"],safe=""))')
-       OLD_DB="postgresql://$OLD_USER:$ENC@$OLD_POOLER/postgres" ;;
+    *) echo "Cần dán cả chuỗi bắt đầu bằng postgresql:// (đã nhận ${#OLD_PW} ký tự)."; exit 1 ;;
   esac
   echo "(đã nhận ${#OLD_PW} ký tự)"
-  unset OLD_PW ENC
+  unset OLD_PW
 fi
 [ -n "$OLD_DB" ] || { echo "Chưa có chuỗi kết nối."; exit 1; }
+OLD_REF=$(printf '%s' "$OLD_DB" | sed -n 's#^postgres[a-z]*://postgres\.\([a-z0-9]*\):.*#\1#p')
+[ -n "$OLD_REF" ] || { echo "Không đọc được mã project trong chuỗi kết nối."; exit 1; }
+OLD_HOST="$OLD_REF.supabase.co"
+echo "Project cũ: $OLD_REF"
 
 IMG=$(docker inspect supabase-db --format '{{.Config.Image}}')
 pgc() { docker run --rm -i --network host -v "$W:/w" --entrypoint "$1" "$IMG" "${@:2}"; }
@@ -56,6 +56,7 @@ log "Dump từ cloud"
 pgc pg_dump "$OLD_DB" --data-only --column-inserts --no-owner -t auth.users -t auth.identities -f /w/auth.sql || exit 1
 pgc pg_dump "$OLD_DB" -n public --no-owner --no-acl -f /w/public.sql || exit 1
 pgc pg_dump "$OLD_DB" --data-only --column-inserts --no-owner -t storage.buckets -f /w/buckets.sql || exit 1
+pgc psql "$OLD_DB" -At -c "select format('drop policy if exists %I on %I.%I; create policy %I on %I.%I as %s for %s to %s %s %s;', policyname, schemaname, tablename, policyname, schemaname, tablename, permissive, cmd, array_to_string(roles, ','), case when qual is not null then 'using (' || qual || ')' else '' end, case when with_check is not null then 'with check (' || with_check || ')' else '' end) from pg_policies where schemaname='storage';" > storage_policies.sql || exit 1
 pgc psql "$OLD_DB" -At -F $'\t' -c "select bucket_id, name, coalesce(metadata->>'mimetype','application/octet-stream') from storage.objects where name not like '%.emptyFolderPlaceholder' order by 1,2;" > objects.tsv || exit 1
 COUNTQ="select table_name || chr(9) || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1;"
 pgc psql "$OLD_DB" -At -c "$COUNTQ" > counts_cloud.tsv
@@ -65,13 +66,14 @@ echo "Số file storage: $(wc -l < objects.tsv)"
 ls -la *.sql
 
 log "Đổi link ảnh sang $NEW_BASE"
-for f in public.sql auth.sql buckets.sql; do sed -i "s#https://$OLD_HOST#$NEW_BASE#g" "$f"; done
+for f in public.sql auth.sql buckets.sql storage_policies.sql; do sed -i "s#https://$OLD_HOST#$NEW_BASE#g" "$f"; done
 grep -c "$OLD_HOST" public.sql || true
 
 log "Nạp vào VPS"
 newsql -q -f - < auth.sql > restore_auth.log 2>&1
 newsql -q -f - < public.sql > restore_public.log 2>&1
 newsql -q -f - < buckets.sql > restore_buckets.log 2>&1
+newsql -q -f - < storage_policies.sql > restore_storage_policies.log 2>&1
 # Quyền mặc định giống Supabase cloud cho các bảng vừa tạo
 newsql -q <<'SQL' > restore_grants.log 2>&1
 grant usage on schema public to anon, authenticated, service_role;
