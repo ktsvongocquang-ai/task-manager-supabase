@@ -54,8 +54,10 @@ const useIssueOptions = (tasks: SupabaseTask[]) => {
         return {
             floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
             areas: distinctValues(rows.map(r => r.issue.area)),
-            // Đội: đã dùng cho lỗi + tổ của hạng mục + tổ đội đã khai báo, rồi đến danh sách tổ DQH hay dùng
-            teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor), ...subs], DEFAULT_TEAMS),
+            // Đội hiện sẵn: chỉ các đội đã nhập ở công trình này (đã ghi lỗi, hoặc gán cho hạng mục). Không bày danh sách mặc định.
+            teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
+            // Gõ tên đội mới thì gợi ý từ danh bạ tổ đội + danh sách tổ quen
+            teamSuggest: distinctValues([...subs], DEFAULT_TEAMS),
         }
     }, [tasks, subs])
 }
@@ -228,9 +230,10 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     {/* 2. Đội (bắt buộc) */}
                     <div>
                         <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Đội chịu trách nhiệm <span className="text-rose-600">*</span></p>
-                        <Chips values={opts.teams} value={team} onPick={chooseTeam} max={14} />
-                        <input value={team} onChange={e => chooseTeam(e.target.value)} placeholder="Hoặc gõ tên đội / NCC"
+                        {opts.teams.length > 0 && <Chips values={opts.teams} value={team} onPick={chooseTeam} max={6} />}
+                        <input value={team} onChange={e => chooseTeam(e.target.value)} list="dqh-teams" placeholder={opts.teams.length ? 'Đội khác: gõ tên đội / NCC' : 'Gõ tên đội / NCC'}
                             className="mt-1.5 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                        <datalist id="dqh-teams">{opts.teamSuggest.map(t => <option key={t} value={t} />)}</datalist>
                     </div>
 
                     {/* 3. Vị trí: tầng + khu vực (nhớ lần trước) */}
