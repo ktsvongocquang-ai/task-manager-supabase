@@ -15,6 +15,7 @@ import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
 import { clientDue, clientSent, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { VoiceButton } from './VoiceInput'
+import { PhotoViewer } from './PhotoViewer'
 import { appendSpoken } from './voiceText'
 import { useAuthStore } from '../../store/authStore'
 
@@ -334,6 +335,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
     const [msg, setMsg] = useState('')
     const [showExpenseForm, setShowExpenseForm] = useState(false)
     const [editId, setEditId] = useState<string | null>(null)
+    const [viewer, setViewer] = useState<{ urls: string[]; title: string } | null>(null)
     const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '' })
 
     const setStage = async (next: Stage) => {
@@ -413,6 +415,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
 
     return (
         <div className="fixed inset-0 z-[65] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
+            {viewer && <PhotoViewer urls={viewer.urls} title={viewer.title} onClose={() => setViewer(null)} />}
             <div className="bg-slate-50 w-full sm:max-w-xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
@@ -468,8 +471,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                     <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
                                         <div className="flex gap-3">
                                             <div className="flex gap-1.5 shrink-0">
-                                                <Thumb url={beforePhotos(i)[0]} label="Trước" />
-                                                <Thumb url={i.photoAfter} label="Sau" />
+                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi` })} />
+                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa` })} />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
                                                 <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i.id)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
@@ -562,8 +565,8 @@ const Section = ({ title, icon, right, children }: { title: string; icon?: React
     </section>
 )
 
-const Thumb = ({ url, label }: { url?: string; label: string }) => url
-    ? <a href={url} target="_blank" rel="noreferrer" className="block w-14 h-14 rounded-lg overflow-hidden bg-slate-100 border border-slate-200"><img src={url} alt={`Ảnh ${label.toLowerCase()}`} className="w-full h-full object-cover" /></a>
+const Thumb = ({ url, label, more = 0, onOpen }: { url?: string; label: string; more?: number; onOpen: () => void }) => url
+    ? <button type="button" onClick={onOpen} className="relative block w-14 h-14 rounded-lg overflow-hidden bg-slate-100 border border-slate-200"><img src={url} alt={`Ảnh ${label.toLowerCase()}`} className="w-full h-full object-cover" />{more > 0 && <span className="absolute bottom-0.5 right-0.5 text-[10px] font-bold text-white bg-black/70 rounded px-1">+{more}</span>}</button>
     : <div className="w-14 h-14 rounded-lg border border-dashed border-slate-300 text-[10px] text-slate-400 flex items-center justify-center">{label}</div>
 
 const fmtD = (s?: string | null) => { if (!s) return ''; const [y, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${y}` }

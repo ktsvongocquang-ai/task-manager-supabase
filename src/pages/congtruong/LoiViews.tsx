@@ -488,6 +488,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                                     <span className={`absolute top-1.5 left-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full text-white ${issue.status === 'RESOLVED' ? 'bg-emerald-600' : issue.status === 'FIXING' ? 'bg-amber-500' : 'bg-rose-600'}`}>
                                         {issue.status === 'RESOLVED' ? 'Đã sửa' : isWaitingCheck(issue) ? 'Chờ kiểm' : issue.status === 'FIXING' ? 'Đang sửa' : 'Chưa sửa'}
                                     </span>
+                                    {beforePhotos(issue).length > 1 && <span className="absolute bottom-1.5 right-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded bg-black/70 text-white">{beforePhotos(issue).length} ảnh</span>}
                                     {overdue && <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white">Quá hạn</span>}
                                 </div>
                                 <div className="p-2">
