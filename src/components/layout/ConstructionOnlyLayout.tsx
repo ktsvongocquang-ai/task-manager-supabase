@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isExternalSupervisor, navRole } from '../../utils/permissions'
+import { isLeanSupervisor, navRole } from '../../utils/permissions'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { BottomTabBar } from './BottomTabBar'
 import { Outlet, useNavigate } from 'react-router-dom'
@@ -116,7 +116,7 @@ export const ConstructionOnlyLayout = () => {
                     {/* Right: User + actions */}
                     <div className="flex items-center gap-2 shrink-0">
                         {/* Training Hub — giám sát ngoài không cần */}
-                        {!isExternalSupervisor(profile) && <button
+                        {!isLeanSupervisor(profile) && <button
                             onClick={() => navigate('/training')}
                             className="w-9 h-9 flex items-center justify-center rounded-xl bg-purple-50 text-purple-600 hover:bg-purple-100 active:scale-95 transition-all"
                             title="Đào tạo & Thư viện"

@@ -122,9 +122,9 @@ export function quickActions(ws: WorkspaceId, role?: string | null): QuickAction
             { label: 'Giao việc cho tổ', to: ct('STATION', '&do=task'), icon: PlusCircle, hint: 'GS-04', tone: 'text-indigo-700 bg-indigo-50' },
         ]
         if (r === 'Giám sát ngoài') return [
-            { label: 'Hạng mục & lỗi', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Ghi nhanh, chụp lỗi, báo cáo', tone: 'text-slate-800 bg-slate-100' },
-            { label: 'Tiến độ', to: SITE + '?do=progress', icon: CalendarDays, tone: 'text-rose-700 bg-rose-50' },
-            { label: 'Nghiệm thu', to: SITE + '?do=acceptance', icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
+            { label: 'Lỗi & báo cáo', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Ghi nhanh, chụp lỗi, báo cáo chủ nhà / thầu phụ', tone: 'text-slate-800 bg-slate-100' },
+            { label: 'Tiến độ', to: SITE + '?do=progress', icon: CalendarDays, hint: 'Timeline công trình', tone: 'text-rose-700 bg-rose-50' },
+            { label: 'Nhật ký', to: SITE + '?do=nhatky', icon: FileText, hint: 'Nhật ký thi công các ngày', tone: 'text-emerald-700 bg-emerald-50' },
         ]
         if (r === 'Giám Sát') return [
             { label: 'Hạng mục & lỗi', to: SITE + '?do=hangmuc', icon: ListTodo, hint: 'Tiến độ, lỗi, công, chi phí', tone: 'text-slate-800 bg-slate-100' },

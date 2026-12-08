@@ -145,12 +145,16 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     return (
         <div className="space-y-3">
             {/* ── HÔM NAY ── */}
-            {canWrite && <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => setQuickOpen(true)} className="py-4 rounded-2xl bg-slate-900 text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
+            {canWrite && <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => setQuickOpen(true)} className="py-3.5 rounded-2xl bg-slate-900 text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
                     <Camera className="w-6 h-6" />Ghi nhanh
                 </button>
-                <button onClick={() => setCapture(null)} className="py-4 rounded-2xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 active:scale-[0.99]">
+                <button onClick={() => setCapture(null)} className="py-3.5 rounded-2xl bg-[#7A1216] text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
                     <AlertTriangle className="w-6 h-6" />Chụp lỗi
+                </button>
+                <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
+                    <FileText className="w-6 h-6" />Báo cáo
+                    {diaryToday && <span className="absolute top-1.5 right-1.5 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" />NK</span>}
                 </button>
             </div>}
             {pendingNote > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">

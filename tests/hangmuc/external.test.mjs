@@ -22,6 +22,8 @@ test('thanh nút của giám sát ngoài gọn: không Trạm GS, không Báo s�
   const r = 'Giám sát ngoài';
   assert.deepEqual(W.workspacesFor(r), ['construction']);
   assert.deepEqual(W.bottomTabs('construction', r).map(t => t.label), ['Công trường', 'Tài khoản']);
+  assert.equal(P.isLeanSupervisor({ role: 'Giám Sát', position: 'Giám sát' }), P.SIMPLE_MODE, 'bản gọn áp cho mọi giám sát khi SIMPLE_MODE');
+  assert.equal(P.isLeanSupervisor({ role: 'Admin' }), false);
   const qa = W.quickActions('construction', r).map(a => a.to);
   assert.ok(qa.every(to => to.startsWith('/cong-truong')), JSON.stringify(qa));
 });

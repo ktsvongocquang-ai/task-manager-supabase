@@ -16,7 +16,7 @@ import { HangMucTab } from './HangMucTab'
 // Hồ sơ thiết kế (bản vẽ, ghim lỗi) vẫn ở app sdqh — mở bằng liên kết ngoài.
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
 
-import { isExternalSupervisor } from '../../utils/permissions'
+import { SIMPLE_MODE, isExternalSupervisor } from '../../utils/permissions'
 
 const CAN_MANAGE_ROLES = new Set(['Admin', 'Quản lý thi công', 'Quản lý thiết kế'])
 // Các vai trò chỉ xem được dự án được giao (bảng construction_project_members) — Admin xem toàn bộ.
@@ -112,6 +112,8 @@ export const SiteHome = () => {
     // Giám sát NGOÀI (không phải nhân sự DQH): chưa được gán thì KHÔNG thấy công trình nào, và chỉ có bản gọn
     // Hạng mục · Tiến độ · Nghiệm thu (không Trang chủ, Nhật ký đầy đủ, Nhắc việc, Trạm GS, Hồ sơ thiết kế nội bộ).
     const external = isExternalSupervisor(profile)
+    // Bản gọn: chỉ Hạng mục (lỗi + báo cáo) · Tiến độ · Nhật ký — áp cho mọi người khi SIMPLE_MODE.
+    const lean = SIMPLE_MODE || external
     const noAssignment = isRestrictedRole && !!assignedProjectIds && assignedProjectIds.length === 0
     const visibleProjects = useMemo(() => isRestrictedRole
         ? (assignedProjectIds ? (assignedProjectIds.length ? projects.filter(p => assignedProjectIds.includes(p.id)) : (external ? [] : projects)) : [])
@@ -348,7 +350,8 @@ export const SiteHome = () => {
     const doAction = searchParams.get('do')
     useEffect(() => {
         if (!doAction || !selectedProjectId) return
-        if (external && !['hangmuc', 'progress', 'acceptance'].includes(doAction)) { setTab('hangmuc'); const n = new URLSearchParams(searchParams); n.delete('do'); setSearchParams(n, { replace: true }); return }
+        if (doAction === 'nhatky') { openDiaryList(); const n = new URLSearchParams(searchParams); n.delete('do'); setSearchParams(n, { replace: true }); return }
+        if (lean && !['hangmuc', 'progress', 'diary', 'photo', 'note'].includes(doAction)) { setTab('hangmuc'); const n = new URLSearchParams(searchParams); n.delete('do'); setSearchParams(n, { replace: true }); return }
         if (doAction === 'diary' || doAction === 'photo' || doAction === 'note') openQuickAction(doAction === 'diary' ? 'full' : doAction)
         else if (doAction === 'plan') openPlanOverview()
         else if (doAction === 'reminders') { setRemindersScope('project'); setTab('reminders') }
@@ -434,7 +437,7 @@ export const SiteHome = () => {
                         : 'Bạn chưa được gán công trình nào — tạm hiện tất cả. Nhờ Admin gán (nút 👥) để chỉ thấy công trình của mình.'}</p>
                 )}
                 {/* Bản gọn: lối tắt + Trạm GS chỉ hiện ở mục "Khác" (Trang chủ), không chiếm chỗ trên Bảng hạng mục. */}
-                {!showOverview && selectedProjectId && tab === null && !external && (
+                {!showOverview && selectedProjectId && tab === null && !lean && (
                     <>
                         <p className="text-xs text-slate-500 mb-3">{totalRecords} bản ghi</p>
                         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -523,6 +526,14 @@ export const SiteHome = () => {
                     {/* Thanh tab ngang — chỉ hiện desktop (sm+). Trên mobile phải trượt ngang mới thấy
                         hết, dùng thanh nút cố định phía dưới (Trang chủ/Nhật ký/Tiến độ/Hồ sơ thiết kế)
                         thay thế; Nghiệm thu/Nhắc việc vẫn vào được qua ô quick-action ở Trang chủ. */}
+                    {lean ? (
+                        <div className="hidden lg:flex gap-2 border-b border-slate-200">
+                            {([['hangmuc', 'Lỗi & báo cáo'], ['progress', 'Tiến độ'], ['diary', 'Nhật ký thi công']] as const).map(([k, label]) => (
+                                <button key={k} onClick={() => k === 'diary' ? openDiaryList() : setTab(k)}
+                                    className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === k ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{label}</button>
+                            ))}
+                        </div>
+                    ) : (
                     <div className="hidden lg:flex gap-2 border-b border-slate-200 overflow-x-auto">
                         <button onClick={() => setTab('hangmuc')}
                             className={`px-4 py-2 text-sm font-bold border-b-2 transition-colors shrink-0 ${tab === 'hangmuc' ? 'border-[#7A1216] text-[#7A1216]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -559,8 +570,9 @@ export const SiteHome = () => {
                         </a>
                         </>}
                     </div>
+                    )}
 
-                    {tab === null && !external && (
+                    {tab === null && !lean && (
                         <div>
                             <p className="text-xs font-bold text-slate-500 uppercase mb-2 mt-4">Hoạt động gần đây</p>
                             <div className="space-y-2">
@@ -917,6 +929,16 @@ export const SiteHome = () => {
             {/* Thanh dưới — chỉ hiện trên điện thoại (máy tính dùng thanh tab ngang). */}
             {(
                 <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[61] bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pb-[max(env(safe-area-inset-bottom,0px),8px)] pt-2 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
+                    {lean ? (
+                        <div className="flex items-center justify-around max-w-md mx-auto">
+                            {([['hangmuc', 'Lỗi & báo cáo', ListChecks], ['progress', 'Tiến độ', TrendingUp], ['diary', 'Nhật ký', FileText]] as const).map(([k, label, Icon]) => (
+                                <button key={k} onClick={() => k === 'diary' ? openDiaryList() : setTab(k)} className={`flex flex-col items-center gap-0.5 px-4 py-1 ${tab === k ? 'text-[#7A1216]' : 'text-slate-500'}`}>
+                                    <Icon size={22} />
+                                    <span className="text-[12px] font-semibold">{label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
                     <div className="flex items-center justify-between max-w-md mx-auto">
                         <button onClick={() => setTab('hangmuc')} className={`flex flex-col items-center gap-0.5 px-3 py-1 ${tab === 'hangmuc' ? 'text-[#7A1216]' : 'text-slate-500'}`}>
                             <ListChecks size={20} />
@@ -946,6 +968,7 @@ export const SiteHome = () => {
                             <span className="text-[11px] font-medium">Khác</span>
                         </button>}
                     </div>
+                    )}
                 </div>
             )}
         </div>

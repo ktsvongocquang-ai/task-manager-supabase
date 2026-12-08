@@ -78,8 +78,16 @@ export const getConstructionUserRole = (role?: string | null): UserRole => {
 export const EXTERNAL_SUPERVISOR = 'Giám sát ngoài'
 export const isExternalSupervisor = (p?: { role?: string | null; position?: string | null } | null): boolean =>
     (p?.role || '').trim() === 'Giám Sát' && /ngoài|ngoai|ctv|cộng tác|cong tac|freelance/i.test(p?.position || '')
-/** Vai trò dùng cho thanh điều hướng: giám sát ngoài có bộ nút riêng. */
+/**
+ * BẢN GỌN (tạm thời, 12/2026 — 2 giám sát, 2 công trình): app chỉ còn 3 việc chính —
+ * báo lỗi · tiến độ + nhật ký · báo cáo chủ nhà / thầu phụ. Đổi thành false là hiện lại đủ chức năng như cũ.
+ */
+export const SIMPLE_MODE = true
+/** Giám sát dùng bản gọn: mọi giám sát khi SIMPLE_MODE, hoặc giám sát ngoài. */
+export const isLeanSupervisor = (p?: { role?: string | null; position?: string | null } | null): boolean =>
+    isExternalSupervisor(p) || (SIMPLE_MODE && (p?.role || '').trim() === 'Giám Sát')
+/** Vai trò dùng cho thanh điều hướng: giám sát bản gọn có bộ nút riêng. */
 export const navRole = (p?: { role?: string | null; position?: string | null } | null): string =>
-    isExternalSupervisor(p) ? EXTERNAL_SUPERVISOR : (p?.role || '').trim()
+    isLeanSupervisor(p) ? EXTERNAL_SUPERVISOR : (p?.role || '').trim()
 /** Trang giám sát ngoài được vào. */
 export const externalCanAccess = (path: string) => path.startsWith('/cong-truong') || path.startsWith('/profile')
