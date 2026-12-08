@@ -191,16 +191,8 @@ export function useDictation() {
     const between = (a: number, b: number | null): string => IS_IOS
         ? words(full()).slice(a, b ?? undefined).join(' ')
         : [...baseSegs.current, ...curSegs.current].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
-    /** Dừng nghe, chờ câu cuối được chốt rồi trả toàn bộ chữ. */
-    const finish = (): Promise<string> => new Promise(res => {
-        want.current = false
-        const r = rec.current
-        try { r?.stop() } catch { /* bỏ qua */ }
-        setTimeout(() => {
-            if (rec.current === r && r) { try { (r as unknown as { abort?: () => void }).abort?.() } catch { /* bỏ qua */ } base.current = full(); cur.current = ''; rec.current = null }
-            setOn(false); res(full())
-        }, 900)
-    })
+    /** Chờ câu cuối được chốt. KHÔNG tắt mic: iPhone không trả chữ cho lượt nghe mở lại, nên giữ 1 lượt nghe suốt cả màn chụp + xem lại. */
+    const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
     const cancel = () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } rec.current = null; setOn(false) }
     useEffect(() => () => { want.current = false; try { rec.current?.stop() } catch { /* bỏ qua */ } }, [])
     return { text, on, hint, diag, mark, finish, cancel, between }

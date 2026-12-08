@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Mic, X } from 'lucide-react'
-import { isIos, useDictation } from './useVoice'
+import { useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
-import { VoiceButton } from './VoiceInput'
 import { PhotoViewer } from './PhotoViewer'
 import { groupIndex, type Shot } from './cameraSupport'
 
@@ -93,40 +92,52 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setEdits(ed => { const n = { ...ed }; list.forEach((s, i) => { if (n[s.id] === undefined) n[s.id] = textOf(list, i) }); return n })
         setFinishing(false); setReview(true)
     }
+    /** Đang nói cho ảnh nào ở màn Xem lại: dùng tiếp lượt nghe đang chạy, chữ mới đổ vào ảnh đó. */
+    const [talk, setTalk] = useState<{ id: string; from: number; base: string } | null>(null)
+    const shown: Record<string, string> = talk ? { ...edits, [talk.id]: appendSpoken(talk.base, voice.between(talk.from, null).trim()) } : edits
+    const endTalk = () => { if (talk) { setEdits(shown); setTalk(null) } }
+    const toggleTalk = (id: string) => {
+        if (talk?.id === id) { endTalk(); return }
+        const cur = { ...shown }
+        setEdits(cur)
+        setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
+    }
     const use = () => {
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
-        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (edits[s.id] || '').trim() })))
+        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim() })))
     }
     const cancel = () => { voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel() }
 
     const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(shots, i) })).filter(s => !s.gone)
     const curShot = visible[visible.length - 1]
 
-    const gi = groupIndex(visible.map(v => edits[v.id] || ''))
+    const gi = groupIndex(visible.map(v => shown[v.id] || ''))
     const nLoi = visible.length ? Math.max(...gi) + 1 : 0
-    const nKem = visible.length - visible.filter(v => (edits[v.id] || '').trim()).length - (visible.some(v => (edits[v.id] || '').trim()) ? 0 : 1)
+    const nKem = visible.length - visible.filter(v => (shown[v.id] || '').trim()).length - (visible.some(v => (shown[v.id] || '').trim()) ? 0 : 1)
     if (review) return (
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
-                <button onClick={() => setReview(false)} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
+                <button onClick={() => { endTalk(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
                 <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
                 <button onClick={cancel} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5 text-slate-600" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                {isIos() && visible.some(v => !(edits[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói, hoặc chạm ô chữ rồi bấm 🎤 trên bàn phím.</p>}
+                {visible.some(v => !(shown[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói ở ảnh đó rồi đọc.</p>}
                 {visible.map((s, i) => (
                     <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
                         <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
-                            <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && !(edits[s.id] || '').trim() ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? ((edits[s.id] || '').trim() ? `Lỗi ${gi[i] + 1}` : `Kèm lỗi ${gi[i] + 1}`) : i + 1}</span>
+                            <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && !(shown[s.id] || '').trim() ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? ((shown[s.id] || '').trim() ? `Lỗi ${gi[i] + 1}` : `Kèm lỗi ${gi[i] + 1}`) : i + 1}</span>
                         </button>
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                            <textarea ref={el => { boxes.current[s.id] = el }} value={edits[s.id] ?? ''} onChange={e => { const v = e.target.value; setEdits(ed => ({ ...ed, [s.id]: v })) }}
+                            <textarea ref={el => { boxes.current[s.id] = el }} value={shown[s.id] ?? ''} onChange={e => { const v = e.target.value; setTalk(null); setEdits({ ...shown, [s.id]: v }) }}
                                 rows={3} placeholder="Mô tả ảnh này…" className="w-full flex-1 px-2.5 py-2 border border-slate-200 rounded-lg text-base sm:text-sm resize-none" />
                             <div className="flex gap-1.5">
-                                <div className="flex-1"><VoiceButton label="Nói" onText={t => setEdits(ed => ({ ...ed, [s.id]: appendSpoken(ed[s.id] || '', t) }))} onFallback={() => boxes.current[s.id]?.focus()} /></div>
+                                <button type="button" onClick={() => toggleTalk(s.id)} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${talk?.id === s.id ? 'bg-rose-600 text-white' : 'border border-slate-300 text-slate-800 bg-white'}`}>
+                                    <Mic className={`w-4 h-4 ${talk?.id === s.id && voice.on ? 'animate-pulse' : ''}`} />{talk?.id === s.id ? (voice.on ? 'Đang nghe — bấm để dừng' : 'Mic tắt — bấm lại') : 'Nói'}
+                                </button>
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
                         </div>
