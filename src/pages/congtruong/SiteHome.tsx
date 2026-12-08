@@ -643,7 +643,7 @@ export const SiteHome = () => {
                     )}
                     {tab === 'diary' && lean && (
                         <div className="mt-3">
-                            <NhatKyList projectName={selectedProject?.name || ''} author={profile?.full_name} logs={logs} tasks={tasks} canWrite={!!profile}
+                            <NhatKyList projectId={selectedProjectId || undefined} projectName={selectedProject?.name || ''} author={profile?.full_name} logs={logs} tasks={tasks} canWrite={!!profile}
                                 onChanged={() => { if (selectedProjectId) loadProjectDetails(selectedProjectId) }} onRefreshTask={refreshTask} />
                         </div>
                     )}

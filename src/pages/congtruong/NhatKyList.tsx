@@ -7,6 +7,7 @@ import { NOTE_TAGS, noteText } from './reportText'
 import { VoiceButton } from './VoiceInput'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
+import { HienTruongView } from './HienTruongView'
 import { buildDiaryPdf } from './diaryPdf'
 import { shareOrDownloadPdf } from './defectPdf'
 import { floorOfNote, parseNoteText, photosByFloor, safeFileName, workLines } from './reportText'
@@ -30,7 +31,7 @@ const hhmm = (iso?: string | null) => { if (!iso) return ''; const d = new Date(
 const isFull = (l: DiaryLogRow) => !l.entry_mode || l.entry_mode === 'full'
 
 type TaskLite = { id: string; name: string; subcontractor?: string | null; issues?: unknown }
-interface Props { projectName: string; author?: string; logs: DiaryLogRow[]; tasks?: TaskLite[]; canWrite?: boolean; onChanged?: () => void; onRefreshTask?: (id: string) => void }
+interface Props { projectId?: string; projectName: string; author?: string; logs: DiaryLogRow[]; tasks?: TaskLite[]; canWrite?: boolean; onChanged?: () => void; onRefreshTask?: (id: string) => void }
 
 const Chip = ({ on, children, onClick }: { on: boolean; children: React.ReactNode; onClick: () => void }) =>
     <button type="button" onClick={onClick} className={`shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-full text-[13px] border ${on ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-slate-200 text-slate-700"}`}>{children}</button>
@@ -141,7 +142,20 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
     )
 }
 
-export const NhatKyList = ({ projectName, author, logs, tasks = [], canWrite = false, onChanged, onRefreshTask }: Props) => {
+export const NhatKyList = (props: Props) => {
+    const [view, setView] = useState<'ngay' | 'hientruong'>('ngay')
+    return (
+        <div className="space-y-2">
+            <div className="flex p-1 bg-slate-100 rounded-full">
+                <button onClick={() => setView('ngay')} className={`flex-1 py-1.5 rounded-full text-sm font-semibold ${view === 'ngay' ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>Theo ngày</button>
+                <button onClick={() => setView('hientruong')} className={`flex-1 py-1.5 rounded-full text-sm font-semibold ${view === 'hientruong' ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>Hiện trường theo buổi</button>
+            </div>
+            {view === 'ngay' ? <NhatKyTheoNgay {...props} /> : <HienTruongView projectId={props.projectId} projectName={props.projectName} logs={props.logs} />}
+        </div>
+    )
+}
+
+const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = false, onChanged, onRefreshTask }: Props) => {
     const [flt, setFlt] = useState('')
     const [find, setFind] = useState('')
     const [viewer, setViewer] = useState<{ urls: string[]; caption: string } | null>(null)
