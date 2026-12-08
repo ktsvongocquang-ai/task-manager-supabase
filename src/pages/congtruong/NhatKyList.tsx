@@ -46,6 +46,7 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
     const [floor, setFloor] = useState(floor0)
     const [team, setTeam] = useState('')
     const [taskId, setTaskId] = useState(() => tasks.find(t => t.name === q.work_item)?.id || '')
+    const [item, setItem] = useState(q.work_item || '')
     const [busy, setBusy] = useState(false)
     const [err, setErr] = useState('')
     const [sure, setSure] = useState(false)
@@ -54,7 +55,7 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
 
     const save = async () => {
         setBusy(true); setErr('')
-        const { error } = await supabase.from('daily_logs').update({ notes: noteText({ text, floor: floor || null, tag: tag || null }) || null }).eq('id', q.id)
+        const { error } = await supabase.from('daily_logs').update({ notes: noteText({ text, floor: floor || null, tag: tag || null }) || null, work_item: item || null }).eq('id', q.id)
         setBusy(false)
         if (error) { setErr('Không lưu được: ' + error.message); return }
         setMode('view'); onChanged?.()
@@ -110,6 +111,11 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
                 <VoiceButton label="Nói" onText={t => setText(x => appendSpoken(x, t))} />
                 <textarea value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="Mô tả…" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm resize-none" />
                 <div className="flex flex-wrap gap-1.5">{DEFAULT_FLOORS.map(f => <Chip key={f} on={floor === f} onClick={() => setFloor(floor === f ? '' : f)}>{f}</Chip>)}</div>
+                {mode === 'edit' && <select value={item} onChange={e => setItem(e.target.value)} className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-base sm:text-sm bg-white">
+                    <option value="">Hạng mục: chưa chọn</option>
+                    {item && !tasks.some(t => t.name === item) && <option value={item}>{item}</option>}
+                    {tasks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                </select>}
                 {mode === 'edit' && <div className="flex flex-wrap gap-1.5">{NOTE_TAGS.map(t => <Chip key={t} on={tag === t} onClick={() => setTag(tag === t ? '' : t)}>{t}</Chip>)}</div>}
                 {mode === 'loi' && <>
                     <div className="text-[12px] font-semibold text-slate-500">Đội chịu trách nhiệm</div>
@@ -137,6 +143,7 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
 
 export const NhatKyList = ({ projectName, author, logs, tasks = [], canWrite = false, onChanged, onRefreshTask }: Props) => {
     const [flt, setFlt] = useState('')
+    const [find, setFind] = useState('')
     const [viewer, setViewer] = useState<{ urls: string[]; caption: string } | null>(null)
     const days = useMemo(() => {
         const m = new Map<string, { full?: DiaryLogRow; quick: DiaryLogRow[] }>()
@@ -209,14 +216,16 @@ export const NhatKyList = ({ projectName, author, logs, tasks = [], canWrite = f
                             {d.full?.tomorrow_plan && <p className="text-[13px] text-slate-500 whitespace-pre-line"><b>Ngày mai:</b> {d.full.tomorrow_plan}</p>}
                             {d.quick.length > 0 && (() => {
                                 const opts = [...new Set(d.quick.flatMap(q => [floorOfNote(q.notes), ...parseNoteText(q.notes).tags.filter(t => NOTE_TAGS.includes(t)), q.work_item || '']).filter(Boolean))]
-                                const shown = d.quick.filter(q => !flt || floorOfNote(q.notes) === flt || parseNoteText(q.notes).tags.includes(flt) || q.work_item === flt)
+                                const kw = find.trim().toLowerCase()
+                                const shown = d.quick.filter(q => !kw || `${q.notes || ''} ${q.work_item || ''}`.toLowerCase().includes(kw)).filter(q => !flt || floorOfNote(q.notes) === flt || parseNoteText(q.notes).tags.includes(flt) || q.work_item === flt)
                                 return <>
+                                    {d.quick.length > 5 && <input value={find} onChange={e => setFind(e.target.value)} placeholder="Tìm trong ghi nhanh…" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />}
                                     {opts.length > 1 && <div className="flex gap-1.5 overflow-x-auto pb-1">
                                         <Chip on={!flt} onClick={() => setFlt('')}>Tất cả {d.quick.length}</Chip>
                                         {opts.map(o => <span key={o} className="shrink-0"><Chip on={flt === o} onClick={() => setFlt(flt === o ? '' : o)}>{o}</Chip></span>)}
                                     </div>}
                                     <div className="space-y-1.5">
-                                        {shown.map(q => <NoteCard key={q.id + (q.notes || '')} q={q} tasks={tasks} canWrite={canWrite} onChanged={onChanged} onRefreshTask={onRefreshTask} onView={(urls, caption) => setViewer({ urls, caption })} />)}
+                                        {shown.map(q => <NoteCard key={q.id + (q.notes || '') + (q.work_item || '')} q={q} tasks={tasks} canWrite={canWrite} onChanged={onChanged} onRefreshTask={onRefreshTask} onView={(urls, caption) => setViewer({ urls, caption })} />)}
                                     </div>
                                 </>
                             })()}
