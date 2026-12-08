@@ -17,9 +17,14 @@ log() { printf '\n== %s\n' "$*"; }
 SERVICE_KEY=$(grep -E '^SERVICE_ROLE_KEY=' "$SB_DIR/.env" | cut -d= -f2-)
 [ -n "$SERVICE_KEY" ] || { echo "Không đọc được SERVICE_ROLE_KEY trên VPS"; exit 1; }
 
+OLD_USER="postgres.yiuokvszyaqqjksshybn"
+OLD_POOLER="aws-1-ap-southeast-1.pooler.supabase.com:5432"
 if [ -z "${OLD_DB:-}" ]; then
-  echo "Dán chuỗi kết nối Supabase CŨ (Dashboard > Connect > Session pooler, đã thay [YOUR-PASSWORD]),"
-  read -rsp "rồi bấm Enter (chữ sẽ không hiện ra): " OLD_DB; echo
+  echo "Nhập MẬT KHẨU DATABASE Supabase cũ (Project Settings > Database; quên thì bấm Reset database password)."
+  read -rsp "Gõ hoặc dán mật khẩu rồi Enter (chữ sẽ không hiện ra): " OLD_PW; echo
+  ENC=$(OLD_PW="$OLD_PW" python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["OLD_PW"],safe=""))')
+  OLD_DB="postgresql://$OLD_USER:$ENC@$OLD_POOLER/postgres"
+  unset OLD_PW ENC
 fi
 [ -n "$OLD_DB" ] || { echo "Chưa có chuỗi kết nối."; exit 1; }
 
