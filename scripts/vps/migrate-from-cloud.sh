@@ -21,9 +21,14 @@ OLD_USER="postgres.yiuokvszyaqqjksshybn"
 OLD_POOLER="aws-1-ap-southeast-1.pooler.supabase.com:5432"
 if [ -z "${OLD_DB:-}" ]; then
   echo "Nhập MẬT KHẨU DATABASE Supabase cũ (Project Settings > Database; quên thì bấm Reset database password)."
-  read -rsp "Gõ hoặc dán mật khẩu rồi Enter (chữ sẽ không hiện ra): " OLD_PW; echo
-  ENC=$(OLD_PW="$OLD_PW" python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["OLD_PW"],safe=""))')
-  OLD_DB="postgresql://$OLD_USER:$ENC@$OLD_POOLER/postgres"
+  read -rsp "Gõ mật khẩu (hoặc dán cả chuỗi postgresql://...) rồi Enter, chữ sẽ không hiện ra: " OLD_PW; echo
+  OLD_PW=$(printf '%s' "$OLD_PW" | tr -d '\r\n' | sed 's/^ *//;s/ *$//')
+  case "$OLD_PW" in
+    postgres://*|postgresql://*) OLD_DB="$OLD_PW" ;;  # dán cả chuỗi kết nối (nút Copy trong Supabase) cũng được
+    *) ENC=$(OLD_PW="$OLD_PW" python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["OLD_PW"],safe=""))')
+       OLD_DB="postgresql://$OLD_USER:$ENC@$OLD_POOLER/postgres" ;;
+  esac
+  echo "(đã nhận ${#OLD_PW} ký tự)"
   unset OLD_PW ENC
 fi
 [ -n "$OLD_DB" ] || { echo "Chưa có chuỗi kết nối."; exit 1; }
@@ -33,7 +38,12 @@ pgc() { docker run --rm -i --network host -v "$W:/w" --entrypoint "$1" "$IMG" "$
 newsql() { docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=0 "$@"; }
 
 log "Kiểm tra kết nối"
-pgc psql "$OLD_DB" -Atc "select 'cloud ' || version();" || { echo "Không kết nối được database cũ. Kiểm tra lại chuỗi/mật khẩu."; exit 1; }
+ok=0
+for i in 1 2 3 4; do
+  if pgc psql "$OLD_DB" -Atc "select 'cloud ' || version();"; then ok=1; break; fi
+  [ $i -lt 4 ] && { echo "Chưa vào được, thử lại sau 30 giây (mật khẩu vừa đổi cần 1-2 phút)..."; sleep 30; }
+done
+[ $ok = 1 ] || { echo "Không kết nối được database cũ. Kiểm tra lại mật khẩu."; exit 1; }
 newsql -Atc "select 'vps ' || version();"
 N_PUBLIC=$(newsql -Atc "select count(*) from pg_tables where schemaname='public';")
 N_USERS=$(newsql -Atc "select count(*) from auth.users;")
