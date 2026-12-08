@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Mic, X } from 'lucide-react'
-import { useDictation } from './useVoice'
+import { micLog, micLogNote, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
 import { groupIndex, type Shot } from './cameraSupport'
@@ -68,6 +68,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const shoot = () => {
         const v = video.current
         if (!v || !v.videoWidth || visible.length >= max || finishing) return
+        micLogNote(`CHỤP ảnh ${shotsRef.current.length + 1}`)
         const start = voice.mark()
         const scale = Math.min(1, MAX_W / v.videoWidth)
         const c = document.createElement('canvas')
@@ -87,6 +88,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     // Bấm Xong → sang bước XEM LẠI: mọi ảnh kèm chữ, sửa/đọc thêm từng ảnh rồi mới dùng
     const finish = async () => {
         setFinishing(true)
+        micLogNote('bấm XONG')
         await voice.finish()   // đợi câu cuối được chốt
         const list = shotsRef.current
         setEdits(ed => { const n = { ...ed }; list.forEach((s, i) => { if (n[s.id] === undefined) n[s.id] = textOf(list, i) }); return n })
@@ -98,9 +100,16 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const endTalk = () => { if (talk) { setEdits(shown); setTalk(null) } }
     const toggleTalk = (id: string) => {
         if (talk?.id === id) { endTalk(); return }
+        micLogNote(`xem lại: bấm Nói ảnh ${id.slice(-4)}`)
         const cur = { ...shown }
         setEdits(cur)
         setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
+    }
+    const [logMsg, setLogMsg] = useState('')
+    const sendLog = async () => {
+        const text = 'NHẬT KÝ MIC DQH\n' + micLog()
+        try { await navigator.clipboard.writeText(text); setLogMsg('Đã chép nhật ký mic — mở Claude và dán vào.') }
+        catch { try { await navigator.share({ text }); setLogMsg('') } catch { setLogMsg('Không chép được — báo Claude.') } }
     }
     const use = () => {
         const list = shotsRef.current
@@ -145,6 +154,10 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
+                <div className="flex items-center justify-between mb-2">
+                    <span className="text-[12px] text-emerald-700">{logMsg}</span>
+                    <button type="button" onClick={sendLog} className="text-[12px] text-slate-500 underline">Chép nhật ký mic</button>
+                </div>
                 <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>

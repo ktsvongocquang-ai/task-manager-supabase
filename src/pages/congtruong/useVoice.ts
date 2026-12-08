@@ -50,6 +50,24 @@ const E = {
     sess: 0, quick: 0, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
     subs: new Set<() => void>(), activeStop: null as (() => void) | null,
 }
+/** HỘP ĐEN MIC — ghi lại mọi sự kiện mic trên máy thật để chẩn đoán (giữ 400 dòng gần nhất, lưu trên máy). */
+const LOG_KEY = 'dqh.miclog'
+const logBuf: string[] = (() => { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]') as string[] } catch { return [] } })()
+const T0 = Date.now()
+function log(msg: string) {
+    const t = ((Date.now() - T0) / 1000).toFixed(1)
+    logBuf.push(`${t}s ${msg}`)
+    if (logBuf.length > 400) logBuf.splice(0, logBuf.length - 400)
+    try { localStorage.setItem(LOG_KEY, JSON.stringify(logBuf)) } catch { /* bỏ qua */ }
+}
+const short = (t: string) => t.length > 40 ? `${t.slice(0, 18)}…${t.slice(-18)}` : t
+if (typeof document !== 'undefined') {
+    log(`=== mở trang ${new Date().toLocaleTimeString('vi-VN')} | ${navigator.userAgent} | SR=${!!getCtor()} ios=${IS_IOS} standalone=${(navigator as unknown as { standalone?: boolean }).standalone ?? '-'}`)
+    document.addEventListener('visibilitychange', () => log(`trang ${document.visibilityState}`))
+}
+export const micLog = () => logBuf.join('\n')
+export function micLogNote(msg: string) { log(msg) }
+
 const words = (t: string) => t.trim().split(/\s+/).filter(Boolean)
 const emit = () => E.subs.forEach(f => f())
 const full = () => [E.base, E.cur].filter(Boolean).join(' ')
@@ -58,12 +76,16 @@ function begin(): boolean {
     const Ctor = getCtor()
     if (!Ctor) { E.hint = 'Máy này chưa nghe được giọng nói trong app. ' + IOS_KEYBOARD_HINT; emit(); return false }
     const r = new Ctor()
-    const t0 = Date.now(); let got = false
+    const t0 = Date.now(); let got = false; let nres = 0
     E.sess++
+    const id = E.sess
+    log(`L${id} tạo (want=${E.want} quick=${E.quick} holders=${E.holders})`)
     r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
     r.onresult = e => {
         if (E.rec !== r) return
-        got = true; E.quick = 0
+        got = true; E.quick = 0; nres++
+        const last = e.results[e.results.length - 1]
+        if (nres <= 3 || nres % 5 === 0 || last?.isFinal) log(`L${id} chữ #${nres} đoạn=${e.results.length} idx=${e.resultIndex} final=${Array.from({ length: e.results.length }, (_, i) => e.results[i].isFinal ? 1 : 0).join('')} "${short(last?.[0]?.transcript || '')}"`)
         const list: string[] = []
         for (let i = 0; i < e.results.length; i++) list.push(e.results[i][0].transcript)
         E.curSegs = list; E.cur = joinResults(list)
@@ -71,6 +93,7 @@ function begin(): boolean {
     }
     r.onerror = e => {
         E.diag = `lượt ${E.sess}: ${e?.error || 'lỗi'}`
+        log(`L${id} LỖI ${e?.error} ${(e as { message?: string })?.message || ''}`)
         if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
             // Lượt đầu bị chặn = chưa cấp quyền. Lượt sau bị chặn = máy đòi 1 cú chạm → lần chạm kế tiếp bật lại.
             if (E.sess <= 1) { E.want = false; E.hint = 'Chưa cho phép micro. Bấm biểu tượng bên trái thanh địa chỉ → Cài đặt trang web → Micro → Cho phép.' }
@@ -79,6 +102,7 @@ function begin(): boolean {
         emit()
     }
     r.onend = () => {
+        log(`L${id} end sau ${((Date.now() - t0) / 1000).toFixed(1)}s, ${nres} kết quả, hiện hành=${E.rec === r} want=${E.want}`)
         if (E.rec !== r) return
         E.base = full(); E.cur = ''; E.rec = null
         E.baseSegs = [...E.baseSegs, ...E.curSegs]; E.curSegs = []
@@ -87,14 +111,20 @@ function begin(): boolean {
         else { E.on = false; emit() }
     }
     E.rec = r
-    try { r.start(); E.on = true; E.hint = ''; emit(); return true }
-    catch (err) { E.rec = null; E.on = false; E.diag = `lượt ${E.sess}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`; emit(); return false }
+    ;(r as unknown as Record<string, unknown>).onstart = () => log(`L${id} onstart`)
+    ;(r as unknown as Record<string, unknown>).onaudiostart = () => log(`L${id} audiostart`)
+    ;(r as unknown as Record<string, unknown>).onspeechstart = () => log(`L${id} speechstart`)
+    ;(r as unknown as Record<string, unknown>).onspeechend = () => log(`L${id} speechend`)
+    ;(r as unknown as Record<string, unknown>).onaudioend = () => log(`L${id} audioend`)
+    try { r.start(); E.on = true; E.hint = ''; log(`L${id} start() ok`); emit(); return true }
+    catch (err) { log(`L${id} start() NÉM LỖI ${err instanceof Error ? err.name + ': ' + err.message : err}`); E.rec = null; E.on = false; E.diag = `lượt ${E.sess}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`; emit(); return false }
 }
 /** Gọi TRONG cú chạm: bảo đảm mic đang nghe, trả về mốc hiện tại trong dòng lời nói. */
 function engineMark(): number {
     E.want = true
     if (E.idle) { clearTimeout(E.idle); E.idle = null }
     if (!E.rec) { E.quick = 0; begin() }
+    log(`mốc: mic=${E.rec ? 'bật' : 'TẮT'} từ=${words(full()).length} đoạn=${E.baseSegs.length + E.curSegs.length}`)
     // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → mốc theo SỐ TỪ; máy khác mỗi câu 1 đoạn → mốc theo đoạn
     return IS_IOS ? words(full()).length : E.baseSegs.length + E.curSegs.length
 }
@@ -103,7 +133,7 @@ function engineBetween(a: number, b: number | null): string {
         ? words(full()).slice(a, b ?? undefined).join(' ')
         : [...E.baseSegs, ...E.curSegs].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
 }
-function engineOff() { E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
+function engineOff() { log('tắt mic (không ai dùng 20s)'); E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
 function hold() { E.holders++; if (E.idle) { clearTimeout(E.idle); E.idle = null } }
 function unhold() {
     E.holders = Math.max(0, E.holders - 1)
@@ -130,6 +160,7 @@ export function useVoice(onFallback?: () => void) {
         s.unsub(); if (s.quiet) clearTimeout(s.quiet); if (s.dead) clearTimeout(s.dead)
         dropActive(s.stop); unhold()
         const text = engineBetween(s.from, null).trim()
+        log(`nút Nói xong: "${short(text)}"${failed && !text ? ' — THẤT BẠI: ' + failed : ''}`)
         setOn(false); setInterim('')
         if (text) s.cb(text)
         else if (failed) { setHint(failed); fb.current?.() }
@@ -139,6 +170,7 @@ export function useVoice(onFallback?: () => void) {
         if (!getCtor()) { setHint('Máy này chưa nói được trong app. ' + IOS_KEYBOARD_HINT); fb.current?.(); return }
         setHint('')
         hold()
+        log('nút Nói bấm')
         const from = engineMark()
         if (!E.rec) { unhold(); setHint(E.hint || 'Không bật được micro. ' + IOS_KEYBOARD_HINT); fb.current?.(); return }
         const stop = () => finish()
