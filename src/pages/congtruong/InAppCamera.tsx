@@ -3,7 +3,7 @@ import { Check, Mic, X } from 'lucide-react'
 import { micLogNote, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
-import { groupIndex, type Shot } from './cameraSupport'
+import { groupIndex, type Shot, type TaskOpt } from './cameraSupport'
 
 /**
  * MÁY ẢNH TRONG APP — chụp và nói ngay trên cùng 1 màn hình.
@@ -23,11 +23,14 @@ interface Props {
     /** 'loi': mỗi ảnh có chữ = 1 lỗi (ảnh trống đi kèm lỗi bên cạnh); 'note': mỗi ảnh 1 ghi chú */
     /** 'mix': 1 nút chụp chung — mỗi ảnh gạt "Lỗi" nếu là việc đội phải sửa */
     mode?: 'loi' | 'note' | 'mix'
+    /** Danh sách đội và hạng mục của công trình: có thì ở màn xem lại gán được "của ai" + hạng mục cho từng ảnh lỗi. */
+    teamOpts?: string[]
+    taskOpts?: TaskOpt[]
 }
 
 const MAX_W = 1600
 
-export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note' }: Props) => {
+export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note', teamOpts, taskOpts }: Props) => {
     /** Chữ đã sửa tay ở bước xem lại (ưu tiên hơn chữ nghe được) */
     const [edits, setEdits] = useState<Record<string, string>>({})
     const [review, setReview] = useState(false)
@@ -107,10 +110,18 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
     }
     const [bad, setBad] = useState<Record<string, boolean>>({})
+    // Gán "của ai" + hạng mục cho từng ảnh lỗi. Ảnh chưa gán thì dùng theo ảnh lỗi ngay phía trên (gán 1 lần cho cả loạt).
+    type Own = { team?: string; taskId?: string; taskName?: string }
+    const [own, setOwn] = useState<Record<string, Own>>({})
+    const [pick, setPick] = useState<{ id: string; kind: 'team' | 'task' } | null>(null)
+    const [pickQ, setPickQ] = useState('')
+    const canAssign = !!(teamOpts || taskOpts)
+    const nrm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim()
     const use = () => {
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
-        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id] })))
+        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id],
+            team: eff[s.id]?.team, taskId: eff[s.id]?.taskId, taskName: eff[s.id]?.taskName })))
     }
     // Thoát khi đã có ảnh: bấm X lần 1 chỉ hỏi, lần 2 mới bỏ — khỏi mất cả loạt ảnh vì chạm nhầm
     const [sureQuit, setSureQuit] = useState(false)
@@ -122,6 +133,30 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const goneCount = shots.filter(s => s.gone).length
 
     const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(shots, i) })).filter(s => !s.gone)
+    const isBad = (id: string) => mode === 'loi' || (mode === 'mix' && !!bad[id])
+    /** Đội / hạng mục áp cho từng ảnh: của chính nó, không có thì lấy theo ảnh lỗi gần nhất phía trên. */
+    const eff: Record<string, Own & { inheritedTeam?: boolean; inheritedTask?: boolean }> = {}
+    {
+        let lastTeam = '', lastTask: Own = {}
+        for (const v of visible) {
+            if (!isBad(v.id)) continue
+            const o = own[v.id] || {}
+            if (o.team) lastTeam = o.team
+            if (o.taskId || o.taskName) lastTask = { taskId: o.taskId, taskName: o.taskName }
+            eff[v.id] = { team: lastTeam || undefined, ...lastTask, inheritedTeam: !o.team && !!lastTeam, inheritedTask: !(o.taskId || o.taskName) && !!(lastTask.taskId || lastTask.taskName) }
+        }
+    }
+    const setTeamOf = (id: string, team: string) => { setOwn(o => ({ ...o, [id]: { ...o[id], team: team.trim() || undefined } })); setPick(null); setPickQ('') }
+    const setTaskOf = (id: string, t: { id?: string; name: string; subcontractor?: string | null }) => {
+        setOwn(o => {
+            const cur = o[id] || {}
+            // Hạng mục có đội phụ trách (và là đội của công trình) mà ảnh này chưa có đội → điền luôn
+            const sub = (t.subcontractor || '').trim()
+            const autoTeam = !cur.team && !eff[id]?.team && sub && (teamOpts || []).some(x => nrm(x) === nrm(sub)) ? sub : cur.team
+            return { ...o, [id]: { ...cur, taskId: t.id, taskName: t.name.trim(), team: autoTeam } }
+        })
+        setPick(null); setPickQ('')
+    }
     const curShot = visible[visible.length - 1]
 
     const gi = groupIndex(visible.map(v => shown[v.id] || ''))
@@ -139,7 +174,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 {goneCount > 0 && <button type="button" onClick={undo} className="w-full py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">Đã bỏ {goneCount} ảnh · Hoàn tác</button>}
                 {visible.some(v => !(shown[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói ở ảnh đó rồi đọc.</p>}
                 {visible.map((s, i) => (
-                    <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
+                    <div key={s.id} className="flex flex-wrap gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
                         <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
                             <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && !(shown[s.id] || '').trim() ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? ((shown[s.id] || '').trim() ? `Lỗi ${gi[i] + 1}` : `Kèm lỗi ${gi[i] + 1}`) : i + 1}</span>
@@ -154,7 +189,41 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                 {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`min-w-[64px] px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
+                            {canAssign && isBad(s.id) && <div className="flex gap-1.5">
+                                <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'team'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'team' ? null : { id: s.id, kind: 'team' }) }}
+                                    className={`flex-1 min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.team ? (eff[s.id]?.inheritedTeam ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-rose-300 text-rose-700 bg-white'}`}>
+                                    {eff[s.id]?.team || 'Của ai?'}</button>
+                                <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'task'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'task' ? null : { id: s.id, kind: 'task' }) }}
+                                    className={`flex-1 min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.taskName ? (eff[s.id]?.inheritedTask ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
+                                    {eff[s.id]?.taskName || 'Hạng mục?'}</button>
+                            </div>}
                         </div>
+                        {pick?.id === s.id && <div className="basis-full w-full rounded-lg border border-slate-300 bg-slate-50 p-2 space-y-2">
+                            <input autoFocus value={pickQ} onChange={e => setPickQ(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter' && pickQ.trim()) { if (pick.kind === 'team') setTeamOf(s.id, pickQ); else { const hit = (taskOpts || []).find(t => nrm(t.name) === nrm(pickQ)); setTaskOf(s.id, hit || { name: pickQ }) } } }}
+                                placeholder={pick.kind === 'team' ? 'Gõ tên đội / người chịu trách nhiệm' : 'Gõ tên hạng mục để tìm hoặc tạo mới'}
+                                className="w-full px-3 min-h-[44px] rounded-lg border border-slate-200 bg-white text-base text-slate-900 outline-none" />
+                            {pick.kind === 'team' && <div className="flex flex-wrap gap-1.5">
+                                {(teamOpts || []).filter(t => !pickQ.trim() || nrm(t).includes(nrm(pickQ))).slice(0, 12).map(t => <button key={t} type="button" onClick={() => setTeamOf(s.id, t)}
+                                    className={`px-3 min-h-[38px] rounded-full text-[13px] border ${eff[s.id]?.team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
+                                {pickQ.trim() && !(teamOpts || []).some(t => nrm(t) === nrm(pickQ)) && <button type="button" onClick={() => setTeamOf(s.id, pickQ)} className="px-3 min-h-[38px] rounded-full text-[13px] border border-dashed border-slate-400 text-slate-800 bg-white">Dùng "{pickQ.trim()}"</button>}
+                            </div>}
+                            {pick.kind === 'task' && <div className="bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-[232px] overflow-y-auto">
+                                {(() => {
+                                    const q = nrm(pickQ), tm = eff[s.id]?.team ? nrm(eff[s.id]!.team!) : ''
+                                    const list = (taskOpts || []).filter(t => !q || nrm(t.name).includes(q) || nrm(t.subcontractor || '').includes(q))
+                                        .sort((a, b) => Number(!!tm && nrm(b.subcontractor || '') === tm) - Number(!!tm && nrm(a.subcontractor || '') === tm)).slice(0, q ? 20 : 8)
+                                    return <>
+                                        {list.map(t => <button key={t.id} type="button" onClick={() => setTaskOf(s.id, t)} className="w-full text-left px-3 py-2.5 flex items-center gap-2">
+                                            <span className="flex-1 min-w-0 text-[14px] text-slate-800 truncate">{t.name}</span>
+                                            {t.subcontractor && <span className="text-[11px] text-slate-500 truncate max-w-[38%]">{t.subcontractor}</span>}
+                                        </button>)}
+                                        {pickQ.trim() && !(taskOpts || []).some(t => nrm(t.name) === q) && <button type="button" onClick={() => setTaskOf(s.id, { name: pickQ })} className="w-full text-left px-3 py-2.5 text-[14px] font-semibold text-emerald-800">+ Tạo hạng mục "{pickQ.trim()}"</button>}
+                                        {!list.length && !pickQ.trim() && <p className="px-3 py-2.5 text-[13px] text-slate-500">Chưa có hạng mục — gõ tên để tạo.</p>}
+                                    </>
+                                })()}
+                            </div>}
+                        </div>}
                     </div>
                 ))}
             </div>

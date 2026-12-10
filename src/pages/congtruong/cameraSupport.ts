@@ -1,4 +1,10 @@
-export interface Shot { id: string; blob: Blob; url: string; text: string; /** người dùng gạt "Lỗi" ở màn xem lại (chế độ chụp chung) */ isIssue?: boolean }
+export interface Shot {
+    id: string; blob: Blob; url: string; text: string
+    /** người dùng gạt "Lỗi" ở màn xem lại (chế độ chụp chung) */ isIssue?: boolean
+    /** Gán ngay ở màn xem lại: lỗi này của đội nào, thuộc hạng mục nào. taskId rỗng + taskName có chữ = hạng mục gõ tay, chưa có trong danh sách. */
+    team?: string; taskId?: string; taskName?: string
+}
+export interface TaskOpt { id: string; name: string; subcontractor?: string | null }
 
 /** Mở được camera ngay trong app không (cần HTTPS + trình duyệt hỗ trợ). */
 export const canUseInAppCamera = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof window !== 'undefined' && window.isSecureContext

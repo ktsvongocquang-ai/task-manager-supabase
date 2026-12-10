@@ -74,6 +74,8 @@ interface QuickProps {
 }
 
 export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIssue, onClose }: QuickProps) => {
+    const { names: setNames } = useProjectTeams(projectId)
+    const camTeams = setNames.length ? setNames : [...new Set(tasks.map(t => (t.subcontractor || '').trim()).filter(Boolean))].slice(0, 20)
     const today = todayLocal()
     const last = useMemo(() => readLast(projectId), [projectId])
     const [photos, setPhotos] = useState<{ blob: Blob; url: string; text: string }[]>([])
@@ -180,7 +182,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
 
     return (
         <>
-        {cam && <InAppCamera mode="mix" title="Chụp" hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
+        {cam && <InAppCamera mode="mix" title="Chụp" teamOpts={camTeams} taskOpts={tasks} hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
             onCancel={() => { setCam(false); if (!photos.length && !text.trim()) onClose() }} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <Sheet onClose={close} lock={photos.length > 0}
             title={<>Ghi nhanh{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
