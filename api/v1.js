@@ -28,7 +28,7 @@ import { sendTelegram } from '../lib/core/notify.js';
 import crypto from 'node:crypto';
 import { db } from '../lib/core/db.js';
 import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, runClientReminder, markClientSent } from '../lib/core/cron.js';
-import { handleChatMessage } from '../lib/core/chat.js';
+import { handleChatMessage, chatAsPerson } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
 import { verifySheet, syncFromSheet, sheetScript } from '../lib/core/sheetSync.js';
@@ -36,7 +36,7 @@ import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
 import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
 import { defectBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
-import { handleZaloCommand, parseCommand, runCommand } from '../lib/core/zaloCommands.js';
+import { handleZaloCommand, parseCommand, runCommand, HELP_TEXT } from '../lib/core/zaloCommands.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
 const WINDOW_MS = 60_000;
@@ -185,6 +185,23 @@ export default async function handler(req, res) {
       if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý xem được' });
       const st = await zaloBotState();
       return send(res, 200, st || { alive: false, status: 'Bot Zalo trên máy chủ chưa chạy', logged_in: false, qr: null });
+    }
+
+    // Trợ lý trong app: lệnh ngắn (bc, trễ, tuần, lỗi, ảnh) trả ngay không qua AI; câu tự do → AI đọc dữ liệu app.
+    if (route === 'chat/ask') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const user = await authenticateUser(req);
+      if (limited('u:' + user.id)) return send(res, 429, { error: 'Hỏi nhanh quá, đợi 1 phút rồi thử lại' });
+      const b = await readJson(req);
+      const text = String(b?.text || '').trim().slice(0, 1000);
+      if (!text) return send(res, 400, { error: 'Thiếu câu hỏi' });
+      const { data: person } = await db().from('profiles').select('id, full_name, role, position, email').eq('id', user.id).maybeSingle();
+      if (!person) return send(res, 403, { error: 'Tài khoản chưa có hồ sơ nhân sự' });
+      const parsed = parseCommand(text);
+      if (parsed) return send(res, 200, { via: 'lenh', ...(await runCommand(parsed)) });
+      if (!(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY)) return send(res, 200, { via: 'lenh', text: 'Phần hỏi tự do chưa bật (máy chủ chưa có khoá AI).\n\n' + HELP_TEXT });
+      try { return send(res, 200, { via: 'ai', text: await chatAsPerson({ person, text }) }); }
+      catch (e) { return send(res, 200, { via: 'ai', text: 'Trợ lý AI đang lỗi: ' + String(e?.message || e).slice(0, 200) + '\n\nVẫn dùng được các lệnh ngắn:\n' + HELP_TEXT }); }
     }
 
     // Thử lệnh Zalo ngay trong app (không gửi tin): GET ?text=trễ → đúng nội dung bot sẽ trả lời.

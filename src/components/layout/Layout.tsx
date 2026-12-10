@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react'
+import { SiteAssistant } from '../assistant/SiteAssistant'
+import { Bot as BotIcon } from 'lucide-react'
 import { lazyComp } from '../../utils/lazyComp'
 import { Outlet, NavLink, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { canAccessRoute, isAdminRole, isConstructionOnlyRole, isManagerRole } from '../../utils/permissions'
@@ -87,6 +89,7 @@ const FullLayout = () => {
     const activeCrmTab = searchParams.get('tab') || 'DASHBOARD'
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isChatOpen, setIsChatOpen] = useState(false)
+    const [assistantOpen, setAssistantOpen] = useState(false)
     const [isNotifOpen, setIsNotifOpen] = useState(false) // Added state for notifications
     const [unreadNotifCount, setUnreadNotifCount] = useState(0) // Added state for unread notification count
     const [isLauncherOpen, setIsLauncherOpen] = useState(false) // Added Fullscreen Launcher state
@@ -662,6 +665,12 @@ const FullLayout = () => {
                                     )}
                                 </div>
 
+                                {/* Trợ lý: hỏi số liệu công trình (hiện cả trên điện thoại) */}
+                                <button onClick={() => setAssistantOpen(true)} title="Trợ lý công trường" aria-label="Trợ lý công trường"
+                                    className="h-9 sm:h-10 px-2.5 flex items-center gap-1.5 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 transition-all text-[13px] font-bold border border-teal-100">
+                                    <BotIcon size={16} /><span>Trợ lý</span>
+                                </button>
+
                                 {/* More Actions (Làm mới / Chat / Cài đặt Bot) */}
                                 <div className="relative hidden lg:block">
                                     <button
@@ -735,6 +744,8 @@ const FullLayout = () => {
                     isOpen={isLauncherOpen} 
                     onClose={() => setIsLauncherOpen(false)} 
                 />
+
+                {assistantOpen && <SiteAssistant onClose={() => setAssistantOpen(false)} />}
 
                 <GlobalChat
                     isOpen={isChatOpen}

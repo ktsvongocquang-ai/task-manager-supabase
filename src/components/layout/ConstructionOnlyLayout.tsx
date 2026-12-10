@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { SiteAssistant } from '../assistant/SiteAssistant'
+import { Bot } from 'lucide-react'
 import { isLeanSupervisor, navRole } from '../../utils/permissions'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { BottomTabBar } from './BottomTabBar'
@@ -39,6 +41,7 @@ const TelegramSetup = () => {
 }
 
 export const ConstructionOnlyLayout = () => {
+    const [assistantOpen, setAssistantOpen] = useState(false)
     const { profile, signOut } = useAuthStore()
     const navigate = useNavigate()
     const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false)
@@ -124,6 +127,12 @@ export const ConstructionOnlyLayout = () => {
                             <BookOpen size={16} />
                         </button>}
 
+                        {/* Trợ lý: hỏi số liệu công trình */}
+                        {profile?.role !== 'Khách hàng' && <button onClick={() => setAssistantOpen(true)} title="Trợ lý công trường" aria-label="Trợ lý công trường"
+                            className="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 active:scale-95 transition-all text-[13px] font-bold">
+                            <Bot size={16} />Trợ lý
+                        </button>}
+
                         {/* Refresh */}
                         <button
                             onClick={handleRefresh}
@@ -186,6 +195,7 @@ export const ConstructionOnlyLayout = () => {
             </header>
 
             {/* ── Page Content ── */}
+            {assistantOpen && <SiteAssistant onClose={() => setAssistantOpen(false)} />}
             <main
                 className="flex-1 overflow-y-auto w-full pb-20 lg:pb-4"
             >
