@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, FileDown, ImagePlus, Loader2, Search, X } from 'lucide-react'
+import { Camera, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
@@ -409,6 +409,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 }
 
 interface ListProps {
+    projectId?: string
     tasks: SupabaseTask[]
     projectName: string
     authorName?: string
@@ -417,7 +418,7 @@ interface ListProps {
 }
 
 /** Danh sách lỗi có bộ lọc đội / hạng mục / tầng / trạng thái; xuất PDF đúng bộ lọc đang chọn. */
-export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, initialFilter }: ListProps) => {
+export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpenTask, initialFilter }: ListProps) => {
     const today = todayLocal()
     const [f, setF] = useState<IssueFilter>({ status: 'open', ...initialFilter, today })
     const [showTeams, setShowTeams] = useState(false)
@@ -450,6 +451,25 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
         } catch (e) {
             setMsg(e instanceof Error ? e.message : 'Không tạo được PDF.')
         } finally { setBusy(false) }
+    }
+
+    /** Link trang web cho đội thầu: luôn là danh sách lỗi mới nhất, không cần đăng nhập. Điện thoại mở bảng chia sẻ (Zalo), máy tính thì chép link. */
+    const [linkBusy, setLinkBusy] = useState(false)
+    const shareLink = async () => {
+        if (!projectId) { setMsg('Chưa chọn công trình.'); return }
+        setLinkBusy(true); setMsg('')
+        try {
+            const { data } = await supabase.auth.getSession()
+            const res = await fetch(`/api/v1/loi/link?project=${projectId}${f.team ? '&team=' + encodeURIComponent(f.team) : ''}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
+            const j = await res.json().catch(() => ({}))
+            if (!res.ok || !j.url) throw new Error(j.error || 'Không tạo được link')
+            const text = `${projectName} — lỗi cần sửa${f.team ? ' (' + f.team + ')' : ''}. Xem ảnh và tình trạng mới nhất:`
+            if (navigator.share) { try { await navigator.share({ title: 'Lỗi cần sửa', text, url: j.url }); return } catch { /* người dùng huỷ → chép link */ } }
+            await navigator.clipboard.writeText(`${text} ${j.url}`)
+            setMsg('Đã chép link — dán vào nhóm Zalo của đội.')
+        } catch (e) {
+            setMsg(e instanceof Error ? e.message : 'Không tạo được link.')
+        } finally { setLinkBusy(false) }
     }
 
     const sel = 'px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white text-slate-800 min-w-0'
@@ -520,6 +540,11 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                 className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-900 text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
                 {busy ? 'Đang tạo PDF…' : `Gửi PDF ${shown.length} lỗi${f.team ? ` cho ${f.team}` : ''}`}
+            </button>
+            <button onClick={shareLink} disabled={linkBusy}
+                className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
+                {linkBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+                Gửi link xem lỗi {f.team ? `cho ${f.team}` : 'cả công trình'}
             </button>
             {msg && <p className="text-sm text-slate-600">{msg}</p>}
 

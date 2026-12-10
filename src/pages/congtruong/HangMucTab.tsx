@@ -229,7 +229,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {mode === 'today' && <p className="text-[12px] font-semibold text-slate-500 px-1 pt-1">Lỗi · {totals.open} đang mở</p>}
 
             {view === 'loi' ? (
-                <IssueListView key={loiKey} tasks={tasks} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} />
+                <IssueListView key={loiKey} tasks={tasks} projectId={projectId} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} />
             ) : <>
                 <div className="flex gap-1.5 flex-wrap">
                     {([['issue', 'Có vấn đề'], ['running', 'Đang làm'], ['all', 'Tất cả']] as const).map(([v, label]) => (

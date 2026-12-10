@@ -50,6 +50,7 @@ const safeLazy = (importFn: () => Promise<any>) => {
 
 // --- Lazy loaded components ---
 const ClientView = safeLazy(() => import('./pages/client/ClientView').then(m => ({ default: m.ClientView })))
+const TeamBoard = safeLazy(() => import('./pages/congtruong/TeamBoard').then(m => ({ default: m.TeamBoard })))
 const PortfolioLanding = safeLazy(() => import('./pages/portfolio/PortfolioLanding').then(m => ({ default: m.PortfolioLanding })))
 const AdminLayout = safeLazy(() => import('./pages/portfolio/admin/AdminLayout').then(m => ({ default: m.AdminLayout })))
 const AdminProjects = safeLazy(() => import('./pages/portfolio/admin/AdminProjects').then(m => ({ default: m.AdminProjects })))
@@ -132,6 +133,13 @@ function App() {
             </Suspense>
           } />
           
+          {/* Trang lỗi cho đội thầu — link có ký, không cần đăng nhập */}
+          <Route path="/d/:token" element={
+            <Suspense fallback={<GlobalLoadingFallback />}>
+              <TeamBoard />
+            </Suspense>
+          } />
+
           {/* Public Portfolio Landing page */}
           <Route path="/p/:token" element={
             <Suspense fallback={<GlobalLoadingFallback />}>

@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { thumbUrl } from './thumbUrl'
+
+/** Trang công khai cho đội thầu: /d/<token>. Không đăng nhập. Luôn là danh sách lỗi mới nhất + số tổng hợp. */
+interface Count { mo: number; qua_han: number; cho_kiem: number; da_dong: number }
+interface Item { ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
+interface Board { cong_trinh: string; doi: string; ngay: string; tong: Count; theo_doi: (Count & { doi: string })[]; loi: Item[] }
+
+const ddmm = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '')
+const Tile = ({ n, label, tone }: { n: number; label: string; tone?: 'bad' | 'warn' | 'ok' }) => (
+    <div className={`rounded-xl border px-3 py-2.5 ${tone === 'bad' && n ? 'bg-rose-50 border-rose-200' : tone === 'warn' && n ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
+        <div className={`text-2xl font-bold tabular-nums leading-tight ${tone === 'bad' && n ? 'text-rose-700' : tone === 'warn' && n ? 'text-amber-700' : tone === 'ok' ? 'text-emerald-700' : 'text-slate-900'}`}>{n}</div>
+        <div className="text-[12px] text-slate-500">{label}</div>
+    </div>
+)
+
+export const TeamBoard = () => {
+    const { token = '' } = useParams()
+    const [data, setData] = useState<Board | null>(null)
+    const [err, setErr] = useState('')
+    const [team, setTeam] = useState('')
+    const [only, setOnly] = useState<'all' | 'late' | 'wait'>('all')
+    const [zoom, setZoom] = useState<string | null>(null)
+
+    useEffect(() => {
+        let dead = false
+        const load = () => fetch(`/api/v1/loi/board?t=${encodeURIComponent(token)}`)
+            .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Không mở được link'); return j as Board })
+            .then(j => { if (!dead) { setData(j); setErr(''); document.title = `Lỗi cần sửa – ${j.cong_trinh}` } })
+            .catch(e => { if (!dead) setErr(e.message || 'Không mở được link') })
+        load()
+        const onShow = () => { if (document.visibilityState === 'visible') load() }
+        document.addEventListener('visibilitychange', onShow)
+        return () => { dead = true; document.removeEventListener('visibilitychange', onShow) }
+    }, [token])
+
+    const shown = useMemo(() => (data?.loi || []).filter(i => (!team || i.doi === team) && (only === 'all' || (only === 'late' ? i.qua_han : i.status === 'FIXING'))), [data, team, only])
+
+    if (err) return <div className="min-h-screen flex items-center justify-center p-6 text-center text-slate-600">{err}</div>
+    if (!data) return <div className="min-h-screen flex items-center justify-center text-slate-500">Đang tải…</div>
+    const all = data.doi === '*'
+    const chip = (on: boolean) => `shrink-0 px-3 min-h-[40px] rounded-full text-sm border ${on ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`
+
+    return (
+        <div className="min-h-screen bg-slate-50">
+            <div className="h-1 bg-[#7A1216]" />
+            <div className="max-w-2xl mx-auto px-3.5 pb-10">
+                <header className="pt-4 pb-3">
+                    <div className="text-[12px] font-bold tracking-widest text-[#7A1216]">DQH ARCHITECTS</div>
+                    <h1 className="text-xl font-bold text-slate-900 leading-snug">{data.cong_trinh}</h1>
+                    <p className="text-sm text-slate-600">{all ? 'Tất cả các đội' : data.doi} · cập nhật {ddmm(data.ngay)}</p>
+                </header>
+
+                <div className="grid grid-cols-4 gap-2">
+                    <Tile n={data.tong.mo} label="Đang mở" />
+                    <Tile n={data.tong.qua_han} label="Quá hạn" tone="bad" />
+                    <Tile n={data.tong.cho_kiem} label="Chờ kiểm" tone="warn" />
+                    <Tile n={data.tong.da_dong} label="Đã xong" tone="ok" />
+                </div>
+
+                {all && data.theo_doi.length > 1 && (
+                    <div className="mt-3 bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
+                        {data.theo_doi.map(t => (
+                            <button key={t.doi} onClick={() => setTeam(team === t.doi ? '' : t.doi)} className={`w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm ${team === t.doi ? 'bg-slate-100' : ''}`}>
+                                <span className="flex-1 min-w-0 truncate font-semibold text-slate-900">{t.doi}</span>
+                                {t.qua_han > 0 && <span className="text-[12px] font-bold text-rose-700">{t.qua_han} quá hạn</span>}
+                                <span className="text-[12px] text-slate-600 tabular-nums">{t.mo} mở · {t.da_dong} xong</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+
+                <div className="mt-3 flex gap-2 overflow-x-auto">
+                    <button onClick={() => setOnly('all')} className={chip(only === 'all')}>Tất cả</button>
+                    <button onClick={() => setOnly('late')} className={chip(only === 'late')}>Quá hạn</button>
+                    <button onClick={() => setOnly('wait')} className={chip(only === 'wait')}>Chờ kiểm</button>
+                    <a href={`/l/${token}.pdf`} className={chip(false) + ' flex items-center ml-auto'}>Tải PDF</a>
+                </div>
+
+                <p className="mt-3 text-[13px] text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
+                    Sửa xong nhắn vào nhóm Zalo: <b>mã lỗi + “xong”</b> kèm ảnh sau khi sửa{shown[0] ? <> (VD “{shown[0].ma} xong”)</> : null}. Lỗi chỉ đóng khi giám sát DQH kiểm tại chỗ.
+                </p>
+
+                {shown.length === 0 ? (
+                    <div className="mt-4 bg-white rounded-2xl border border-slate-200 p-8 text-center font-semibold text-emerald-700">{data.loi.length ? 'Không có lỗi khớp bộ lọc.' : 'Không còn lỗi đang mở. Cảm ơn đội!'}</div>
+                ) : (
+                    <div className="mt-3 space-y-3">
+                        {shown.map(i => (
+                            <article key={i.ma} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                                {i.anh.length > 0 && (
+                                    <div className={`grid gap-0.5 ${i.anh.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                        {i.anh.slice(0, 4).map(u => (
+                                            <button key={u} onClick={() => setZoom(u)} className="relative block bg-slate-100">
+                                                <img src={thumbUrl(u, i.anh.length > 1 ? 600 : 900)} loading="lazy" alt="" className={`w-full object-cover ${i.anh.length > 1 ? 'h-40' : 'h-56'}`} onError={e => { const el = e.currentTarget; if (el.src !== u) el.src = u }} />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                <div className="px-3.5 py-3">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className={`px-2 py-0.5 rounded text-[13px] font-bold text-white ${i.status === 'FIXING' ? 'bg-amber-600' : 'bg-rose-600'}`}>{i.ma}</span>
+                                        {i.qua_han && <span className="text-[12px] font-bold text-rose-700">QUÁ HẠN</span>}
+                                        {i.han && <span className="text-[12px] text-slate-600">Hạn {ddmm(i.han)}</span>}
+                                        <span className="text-[12px] text-slate-500 ml-auto">{i.status === 'FIXING' ? 'Đã báo sửa, chờ kiểm' : 'Chưa sửa'}</span>
+                                    </div>
+                                    <div className="mt-1.5 font-semibold text-slate-900 leading-snug">{i.mo_ta}</div>
+                                    {i.vi_tri && <div className="text-sm font-semibold text-[#7A1216]">{i.vi_tri}</div>}
+                                    <div className="text-[13px] text-slate-500">{[i.hang_muc, all ? i.doi : ''].filter(Boolean).join(' · ')}</div>
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                )}
+            </div>
+            {zoom && <button onClick={() => setZoom(null)} className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2"><img src={zoom} alt="" className="max-w-full max-h-full object-contain" /></button>}
+        </div>
+    )
+}
