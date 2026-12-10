@@ -37,7 +37,9 @@ export async function addTeam(projectId: string, name: string, trade = '', phone
         const { error } = await supabase.from('construction_subcontractors').update({ project_ids: [...same.project_ids, projectId], ...(trade && !same.trade ? { trade } : {}), ...(phone && !same.phone ? { phone } : {}) }).eq('id', same.id)
         if (error) return error.message
     } else {
-        const { error } = await supabase.from('construction_subcontractors').insert({ name: n, trade: trade.trim() || null, phone: phone.trim() || null, project_ids: [projectId] })
+        // Cột trade và phone trong database bắt buộc có giá trị → chưa nhập nghề thì lấy từ tên ("Tổ ốp lát" → "Ốp lát"), SĐT để trống.
+        const guess = n.replace(/^(Tổ|Đội|NCC|Xưởng|Cty|Công ty)\s+/i, '').trim()
+        const { error } = await supabase.from('construction_subcontractors').insert({ name: n, trade: trade.trim() || guess.charAt(0).toUpperCase() + guess.slice(1), phone: phone.trim(), project_ids: [projectId] })
         if (error) return error.message
     }
     await changed()
