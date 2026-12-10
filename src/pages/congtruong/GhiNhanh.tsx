@@ -328,7 +328,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const [session, setSession] = useState<Session>(sessionNow())
     const clientNotes = quick.filter(n => !isInternal(n) && inSession(n.created_at, session))
     // label: hạng mục của ghi nhanh chứa ảnh → chèn lên ảnh khi gửi ("MS trang · Sơn nước")
-    const clientPhotos = clientNotes.flatMap(n => (n.photo_urls || []).map(url => ({ url, label: String(n.work_item || '').split(';')[0].trim() })))
+    const clientPhotos = clientNotes.flatMap(n => (n.photo_urls || []).map(url => ({ url, label: String(n.work_item || '').split(';')[0].trim(), at: n.created_at || '' })))
     // Việc đã làm: mỗi việc 1 dòng + trạng thái. Lấy từ nhật ký đã lưu hôm nay (nếu có), không thì từ ghi nhanh trong buổi.
     const [items, setItems] = useState<WorkItem[]>(() => { const saved = itemsFromText(existing?.today_summary); return saved.length ? saved : itemsFromNotes(clientNotes) })
     const [clientTouched, setClientTouched] = useState(false)
@@ -438,16 +438,17 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const buildPhotoFiles = async (): Promise<File[]> => {
         // Chèn chữ lên từng ảnh: công trình · hạng mục, dòng dưới là ngày · buổi. Ảnh gốc trong app giữ nguyên.
         const firstItems = items.map(i => i.text.trim()).filter(Boolean).slice(0, 2).join(' - ')
-        const when = `${fmtDay(today)} · ${SESSION_LABEL[session]}`
-        const stamp = async (f: File | null, label: string): Promise<File | null> => {
+        // Ngày giờ năm đứng đầu dòng: ảnh ghi nhanh lấy đúng giờ chụp, ảnh thêm lúc làm báo cáo lấy giờ hiện tại.
+        const whenOf = (at?: string) => `${fmtDay(today)} ${hhmm(at || new Date().toISOString())} · ${SESSION_LABEL[session]}`
+        const stamp = async (f: File | null, label: string, at?: string): Promise<File | null> => {
             if (!f) return null
             try {
-                const b = await stampImage(f, { title: [projectName, label || firstItems].filter(Boolean).join(' · '), lines: [when] })
+                const b = await stampImage(f, { title: [projectName, label || firstItems].filter(Boolean).join(' · '), lines: [whenOf(at)] })
                 return new File([b], f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' })
             } catch { return f }      // không chèn được chữ thì vẫn gửi ảnh gốc
         }
         const files = [
-            ...(await Promise.all(clientChosen.map(async (p, i) => stamp(await urlToFile(p.url, `${safeFileName(projectName)} ${today} ${i + 1}`), p.label)))).filter(Boolean) as File[],
+            ...(await Promise.all(clientChosen.map(async (p, i) => stamp(await urlToFile(p.url, `${safeFileName(projectName)} ${today} ${i + 1}`), p.label, p.at)))).filter(Boolean) as File[],
             ...(await Promise.all(extra.map((e, i) => stamp(new File([e.blob], `${safeFileName(projectName)} ${today} them ${i + 1}.jpg`, { type: e.blob.type || 'image/jpeg' }), '')))).filter(Boolean) as File[],
         ]
         return files

@@ -144,8 +144,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 const i = b.issue, code = defectCode(i.id)
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
-                // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: công trình · vị trí · giờ chụp. Không ghi hạn.
-                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName].filter(Boolean).join(' · '), [projectName, locationOf(i), when].filter(Boolean).join(' · ')] }
+                // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: ngày giờ chụp (dd/mm/yyyy hh:mm, đặt đầu dòng để không bao giờ bị cắt) · công trình · vị trí. Không ghi hạn.
+                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName].filter(Boolean).join(' · '), [when, projectName, locationOf(i)].filter(Boolean).join(' · ')] }
                 for (let k = 0; k < b.urls.length; k++) {
                     const raw = await fetch(b.urls[k]).then(r => r.blob())
                     const out = await stampImage(raw, text)
