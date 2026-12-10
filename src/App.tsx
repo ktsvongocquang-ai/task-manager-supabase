@@ -50,6 +50,7 @@ const safeLazy = (importFn: () => Promise<any>) => {
 
 // --- Lazy loaded components ---
 const ClientView = safeLazy(() => import('./pages/client/ClientView').then(m => ({ default: m.ClientView })))
+const ZaloBot = safeLazy(() => import('./pages/congtruong/ZaloBot').then(m => ({ default: m.ZaloBot })))
 const CeoBrief = safeLazy(() => import('./pages/congtruong/CeoBrief').then(m => ({ default: m.CeoBrief })))
 const TeamBoard = safeLazy(() => import('./pages/congtruong/TeamBoard').then(m => ({ default: m.TeamBoard })))
 const PortfolioLanding = safeLazy(() => import('./pages/portfolio/PortfolioLanding').then(m => ({ default: m.PortfolioLanding })))
@@ -134,6 +135,15 @@ function App() {
             </Suspense>
           } />
           
+          {/* Bot Zalo: trạng thái + mã QR — cần đăng nhập (Admin/Quản lý) */}
+          <Route path="/bot-zalo" element={
+            <AuthGuard>
+              <Suspense fallback={<GlobalLoadingFallback />}>
+                <ZaloBot />
+              </Suspense>
+            </AuthGuard>
+          } />
+
           {/* Báo cáo tối cho Admin — cần đăng nhập */}
           <Route path="/bao-cao-toi" element={
             <AuthGuard>

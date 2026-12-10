@@ -34,7 +34,7 @@ import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
 import { verifySheet, syncFromSheet, sheetScript } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
-import { notifyPerson } from '../lib/core/notify.js';
+import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
 import { defectBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
@@ -132,7 +132,11 @@ export default async function handler(req, res) {
         return send(res, 200, { error: 0, message: 'Success' });
       }
       const secret = process.env.ZALO_BOT_SECRET;
-      if (secret && req.headers?.['x-bot-secret'] !== secret) return send(res, 401, { error: 'Sai ZALO_BOT_SECRET' });
+      // Bot trên VPS xác thực bằng khoá service của chính máy chủ dữ liệu (nó vốn giữ khoá đó), bot cũ dùng x-bot-secret.
+      const svc = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || '';
+      const got = String(req.headers?.authorization || '');
+      const fromVps = !!svc && got.length === svc.length + 7 && crypto.timingSafeEqual(Buffer.from(got), Buffer.from('Bearer ' + svc));
+      if (!fromVps && secret && req.headers?.['x-bot-secret'] !== secret) return send(res, 401, { error: 'Sai ZALO_BOT_SECRET' });
       const senderId = b?.sender_id ?? b?.senderId ?? b?.phone, text = b?.text ?? b?.message;
       if (!senderId || !text) return send(res, 400, { error: 'Thiếu sender_id hoặc text' });
       // Trả lời bằng AI đã chuyển sang Javis. Bot Zalo (Render) chỉ còn gửi nhắc việc/báo cáo;
@@ -168,6 +172,15 @@ export default async function handler(req, res) {
       if (parts[1] === 'client-reminder') return send(res, 200, await runClientReminder(q));
       if (parts[1] === 'ceo-brief') return send(res, 200, await runCeoBrief(q));
       return send(res, 404, { error: 'Không có job này' });
+    }
+
+    // Trạng thái bot Zalo (VPS) + mã QR để Admin / Quản lý quét ngay trong app.
+    if (route === 'bot/zalo-state') {
+      const user = await authenticateUser(req);
+      const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý xem được' });
+      const st = await zaloBotState();
+      return send(res, 200, st || { alive: false, status: 'Bot Zalo trên máy chủ chưa chạy', logged_in: false, qr: null });
     }
 
     // Báo cáo tối cho CEO: Admin / Quản lý thi công xem trước (GET), gửi cho chính mình (POST) hoặc gửi ngay cho các Admin như lịch 18:30 (POST ?all=1).

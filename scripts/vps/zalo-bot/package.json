@@ -1,0 +1,11 @@
+{
+  "name": "dqh-zalo-bot",
+  "version": "2.0.0",
+  "private": true,
+  "main": "index.js",
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.110.0",
+    "zca-js": "^2.1.2"
+  }
+}
