@@ -23,7 +23,10 @@ interface AuthState {
 const warmStart = (): { user: any | null; profile: Profile | null } => {
     try {
         const profile = JSON.parse(localStorage.getItem(PROFILE_CACHE) || 'null') as Profile | null
-        const key = Object.keys(localStorage).find(k => k.startsWith('sb-') && k.endsWith('-auth-token'))
+        // Chỉ nhận phiên của đúng máy chủ đang dùng (đổi máy chủ thì phiên cũ không còn giá trị)
+        let ref = ''
+        try { ref = new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0] } catch { /* ignore */ }
+        const key = ref ? `sb-${ref}-auth-token` : ''
         const sess = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
         const user = sess?.user
         if (profile?.id && user?.id === profile.id && sess?.refresh_token) return { user, profile }
