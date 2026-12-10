@@ -197,7 +197,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {/* ── HÔM NAY ── */}
             {mode !== 'progress' && <>
             {/* 2 nút = 2 việc: CHỤP LỖI (ra lỗi có đội, hạng mục, mã) và BÁO CÁO (trong đó có nút chụp ảnh thi công, ảnh lưu ngay) */}
-            <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — bấm Chụp để bắt đầu.'}</p>
+            <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — vào Báo cáo để chụp ảnh thi công, thấy lỗi thì bấm Chụp lỗi.'}</p>
             {canWrite && <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => { setIssueSeed(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
                     <Camera className="w-7 h-7" />Chụp lỗi
