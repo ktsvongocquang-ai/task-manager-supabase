@@ -40,13 +40,13 @@ const Chips = ({ values, value, onPick }: { values: string[]; value: string; onP
     <div className="flex flex-wrap gap-1.5">
         {values.map(v => (
             <button key={v} type="button" onClick={() => onPick(fold(v) === fold(value) ? '' : v)}
-                className={`px-3 py-2 rounded-full text-sm border ${fold(v) === fold(value) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{v}</button>
+                className={`px-3 min-h-[44px] rounded-full text-sm border ${fold(v) === fold(value) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{v}</button>
         ))}
     </div>
 )
 
-const Sheet = ({ title, onClose, children, footer, tall }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; tall?: boolean }) => (
-    <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
+const Sheet = ({ title, onClose, children, footer, tall, lock }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; tall?: boolean; /** đang có ảnh chưa lưu → chạm nền mờ không đóng */ lock?: boolean }) => (
+    <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={lock ? undefined : onClose}>
         <div className={`bg-slate-50 w-full sm:max-w-lg max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl ${tall ? 'h-[90vh]' : ''}`} onClick={e => e.stopPropagation()}>
             <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2 rounded-t-2xl">
                 <div className="flex-1 font-bold text-slate-900">{title}</div>
@@ -95,8 +95,9 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
         setCam(false)
         if (!shots.length) return
         // Chụp chung: ảnh gạt "Lỗi" → sang form lỗi (chọn đội); ảnh còn lại lưu luôn thành ghi nhanh, không hỏi thêm.
+        // Không ảnh nào là lỗi → lưu luôn rồi đóng, không qua form nữa (tầng/nhãn sửa được ở tab Nhật ký).
         const issues = shots.filter(x => x.isIssue)
-        if (issues.length) {
+        {
             const notes = shots.filter(x => !x.isIssue)
             void (async () => {
                 let st: 'sent' | 'queued' = 'sent'
@@ -107,7 +108,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 }
                 if (notes.length) onSaved(st)
             })()
-            onSwitchToIssue(issues)
+            if (issues.length) onSwitchToIssue(issues); else onClose()
             return
         }
         // Đã gõ ghi chú chung trước khi chụp → chuyển sang ảnh đầu chưa có chữ, không để mất
@@ -175,8 +176,8 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     return (
         <>
         {cam && <InAppCamera mode="mix" title="Chụp" hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
-            onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
-        <Sheet onClose={close}
+            onCancel={() => { setCam(false); if (!photos.length && !text.trim()) onClose() }} onUnavailable={() => { camBroken = true; setCam(false) }} />}
+        <Sheet onClose={close} lock={photos.length > 0}
             title={<>Ghi nhanh{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
             footer={<>
                 <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-slate-900 text-slate-900 text-sm font-bold disabled:opacity-40">Lưu & chụp tiếp</button>
@@ -469,7 +470,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                 {(newIssues.length > 0 || waiting.length > 0) && <div className="bg-white rounded-xl border border-slate-200 p-3 text-[13px] space-y-1">
                     {newIssues.length > 0 && <p className="font-semibold text-rose-700">Lỗi mới hôm nay: {newIssues.map(r => defectCode(r.issue.id)).join(', ')}</p>}
                     {waiting.length > 0 && <p className="font-semibold text-amber-700">Chờ kiểm: {waiting.map(r => defectCode(r.issue.id)).join(', ')}</p>}
-                    <p className="text-slate-500">Tự đưa vào PDF kèm ảnh lỗi.</p>
+                    <p className="text-slate-500">Tự đưa vào PDF kèm mã lỗi.</p>
                 </div>}
                 {companyPhotos.length > 0 && <div>
                     <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Ảnh vào PDF — chạm để bỏ ({companyChosen.length}/{companyPhotos.length})</p>

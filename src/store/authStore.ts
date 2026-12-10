@@ -16,10 +16,26 @@ interface AuthState {
     hasPermission: (role?: string, actionKey?: string) => boolean
 }
 
+/**
+ * Mở app không chờ mạng: máy còn phiên đăng nhập (token Supabase) + hồ sơ đã lưu → vào thẳng màn hình,
+ * checkSession vẫn chạy nền và sửa lại nếu phiên hết hạn / vai trò đổi. Dữ liệu vẫn do token thật bảo vệ.
+ */
+const warmStart = (): { user: any | null; profile: Profile | null } => {
+    try {
+        const profile = JSON.parse(localStorage.getItem(PROFILE_CACHE) || 'null') as Profile | null
+        const key = Object.keys(localStorage).find(k => k.startsWith('sb-') && k.endsWith('-auth-token'))
+        const sess = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
+        const user = sess?.user
+        if (profile?.id && user?.id === profile.id && sess?.refresh_token) return { user, profile }
+    } catch { /* ignore */ }
+    return { user: null, profile: null }
+}
+const warm = warmStart()
+
 export const useAuthStore = create<AuthState>((set, get) => ({
-    user: null,
-    profile: null,
-    loading: true,
+    user: warm.user,
+    profile: warm.profile,
+    loading: !warm.user,
     systemPermissions: null,
 
     fetchPermissions: async () => {

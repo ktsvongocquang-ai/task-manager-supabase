@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Mic, X } from 'lucide-react'
-import { micLog, micLogNote, useDictation } from './useVoice'
+import { micLogNote, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
 import { groupIndex, type Shot } from './cameraSupport'
@@ -106,19 +106,20 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setEdits(cur)
         setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
     }
-    const [logMsg, setLogMsg] = useState('')
-    const sendLog = async () => {
-        const text = 'NHẬT KÝ MIC DQH\n' + micLog()
-        try { await navigator.clipboard.writeText(text); setLogMsg('Đã chép nhật ký mic — mở Claude và dán vào.') }
-        catch { try { await navigator.share({ text }); setLogMsg('') } catch { setLogMsg('Không chép được — báo Claude.') } }
-    }
     const [bad, setBad] = useState<Record<string, boolean>>({})
     const use = () => {
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
         onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id] })))
     }
-    const cancel = () => { voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel() }
+    // Thoát khi đã có ảnh: bấm X lần 1 chỉ hỏi, lần 2 mới bỏ — khỏi mất cả loạt ảnh vì chạm nhầm
+    const [sureQuit, setSureQuit] = useState(false)
+    const cancel = () => {
+        if (shots.some(s => !s.gone) && !sureQuit) { setSureQuit(true); setTimeout(() => setSureQuit(false), 4000); return }
+        voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel()
+    }
+    const undo = () => setShots(ss => { const k = ss.map(s => !!s.gone).lastIndexOf(true); return k < 0 ? ss : ss.map((s, i) => i === k ? { ...s, gone: false } : s) })
+    const goneCount = shots.filter(s => s.gone).length
 
     const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(shots, i) })).filter(s => !s.gone)
     const curShot = visible[visible.length - 1]
@@ -132,9 +133,10 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
                 <button onClick={() => { endTalk(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
                 <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
-                <button onClick={cancel} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5 text-slate-600" /></button>
+                <button onClick={cancel} className={`h-10 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600 text-white' : 'w-10 bg-slate-100'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5 text-slate-600" />}</button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                {goneCount > 0 && <button type="button" onClick={undo} className="w-full py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">Đã bỏ {goneCount} ảnh · Hoàn tác</button>}
                 {visible.some(v => !(shown[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói ở ảnh đó rồi đọc.</p>}
                 {visible.map((s, i) => (
                     <div key={s.id} className="flex gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
@@ -146,10 +148,10 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                             <textarea ref={el => { boxes.current[s.id] = el }} value={shown[s.id] ?? ''} onChange={e => { const v = e.target.value; setTalk(null); setEdits({ ...shown, [s.id]: v }) }}
                                 rows={3} placeholder="Mô tả ảnh này…" className="w-full flex-1 px-2.5 py-2 border border-slate-200 rounded-lg text-base sm:text-sm resize-none" />
                             <div className="flex gap-1.5">
-                                <button type="button" onClick={() => toggleTalk(s.id)} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${talk?.id === s.id ? 'bg-rose-600 text-white' : 'border border-slate-300 text-slate-800 bg-white'}`}>
-                                    <Mic className={`w-4 h-4 ${talk?.id === s.id && voice.on ? 'animate-pulse' : ''}`} />{talk?.id === s.id ? (voice.on ? 'Đang nghe — bấm để dừng' : 'Mic tắt — bấm lại') : 'Nói'}
+                                <button type="button" onClick={() => toggleTalk(s.id)} className={`flex-1 py-3 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${talk?.id === s.id ? 'bg-rose-600 text-white' : 'border border-slate-300 text-slate-800 bg-white'}`}>
+                                    <Mic className={`w-4 h-4 ${talk?.id === s.id && voice.on ? 'animate-pulse' : ''}`} />{talk?.id === s.id ? (voice.on ? 'Dừng' : 'Mic tắt — bấm lại') : 'Nói'}
                                 </button>
-                                {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
+                                {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`min-w-[64px] px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
                         </div>
@@ -157,11 +159,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                <div className="flex items-center justify-between mb-2">
-                    <span className="text-[12px] text-emerald-700">{logMsg}</span>
-                    <button type="button" onClick={sendLog} className="text-[12px] text-slate-500 underline">Chép nhật ký mic</button>
-                </div>
-                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : `Tiếp: ${visible.length} ảnh`}</button>
+                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
     )
@@ -169,7 +167,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     return (
         <div className="fixed inset-0 z-[90] bg-black text-white flex flex-col select-none">
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2">
-                <button onClick={cancel} className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center" aria-label="Huỷ"><X className="w-5 h-5" /></button>
+                <button onClick={cancel} className={`h-11 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600' : 'w-11 bg-white/15'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5" />}</button>
                 <div className="flex-1 text-center text-sm font-semibold">{title}{visible.length ? ` · ${visible.length} ảnh` : ''}</div>
                 <div className="w-11" />
             </div>
@@ -199,8 +197,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {visible.map((s, i) => (
                         <div key={s.id} className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 ${s.id === curShot?.id ? 'border-rose-500' : 'border-white/20'}`}>
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
-                            {s.text && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[9px] leading-tight px-0.5 line-clamp-2">{s.text}</span>}
-                            <button onClick={e => { e.stopPropagation(); remove(s.id) }} className="absolute top-0 right-0 w-7 h-7 rounded-bl-lg bg-black/70 flex items-center justify-center" aria-label="Bỏ ảnh"><X className="w-4 h-4" /></button>
+                            {s.text && <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-emerald-500 text-[10px] font-bold flex items-center justify-center">✓</span>}
                         </div>
                     ))}
                 </div>}
@@ -216,7 +213,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         </button>
                     </div>
                 </div>
-                <p className="mt-2 text-center text-[13px] text-white/80">Mic nghe liên tục: chụp → nói → chụp tiếp → nói. Bấm Xong khi hết.</p>
+                {!visible.length && <p className="mt-2 text-center text-[13px] text-white/80">Chụp → nói → chụp tiếp. Bấm Xong khi hết.</p>}
             </div>
         </div>
     )

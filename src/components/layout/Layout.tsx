@@ -72,7 +72,13 @@ const viewTitles: Record<string, string> = {
     '/training': 'Đào tạo & Thư viện',
     '/portfolio': 'Portfolio' }
 
+/** Giám sát công trường: vào thẳng khung gọn, không chạy các truy vấn/kênh thông báo của khung văn phòng. */
 export const Layout = () => {
+    const role = useAuthStore(s => s.profile?.role)
+    return isConstructionOnlyRole(role) ? <ConstructionOnlyLayout /> : <FullLayout />
+}
+
+const FullLayout = () => {
     const { profile, signOut } = useAuthStore()
     useAuthStore(state => state.systemPermissions) // Trigger re-render on permission change
     const navigate = useNavigate()

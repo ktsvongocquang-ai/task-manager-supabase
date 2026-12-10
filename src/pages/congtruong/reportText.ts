@@ -45,8 +45,9 @@ export function workLines(notes: NoteRow[], opts: { showTags: boolean }): string
     for (const n of notes) {
         const { tags, text } = parseNoteText(n.notes)
         const extra = opts.showTags ? tags : floorOf(tags)
+        // Ảnh không có lời mô tả không thành dòng chữ (khỏi ra "• (Lầu 1)" trong tin gửi chủ nhà); ảnh vẫn được gửi kèm.
+        if (!text.trim()) continue
         const line = [text, extra.length ? `(${extra.join(', ')})` : ''].filter(Boolean).join(' ')
-        if (!line) continue
         const k = splitWorkItems(n.work_item).join(', ')
         if (!groups.has(k)) groups.set(k, [])
         groups.get(k)!.push(line)

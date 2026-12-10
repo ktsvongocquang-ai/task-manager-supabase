@@ -46,7 +46,7 @@ export const uploadFileWithTus = (bucketName: string, fileName: string, file: Fi
 export const uploadFile = async (file: File | Blob, bucketName: string, path: string): Promise<string | null> => {
     try {
         const { data, error } = await supabase.storage.from(bucketName).upload(path, file, {
-            cacheControl: '3600',
+            cacheControl: '31536000', // tên file không trùng → cho trình duyệt giữ 1 năm, khỏi tải lại ảnh mỗi giờ
             upsert: false
         });
 

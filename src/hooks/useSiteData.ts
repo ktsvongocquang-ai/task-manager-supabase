@@ -204,43 +204,14 @@ export const useSiteData = () => {
   const loadProjectDetails = useCallback(async (projectId: string) => {
     setLoading(true);
     setCurrentProjectId(projectId);
-    const [tRes, lRes, aRes, mRes, attRes, payRes, phRes, accRes, remRes] = await Promise.all([
+    // Màn công trường bản gọn chỉ cần hạng mục + nhật ký. Các bảng cũ (duyệt, mốc, chấm công, thanh toán, giai đoạn,
+    // nghiệm thu, nhắc việc, chi tiết nhật ký) không còn màn nào dùng → không tải, mở công trình còn 2 truy vấn thay vì 11.
+    const [tRes, lRes] = await Promise.all([
       supabase.from('construction_tasks').select('*').eq('project_id', projectId).order('created_at'),
-      supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }).limit(30),
-      supabase.from('construction_approvals').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
-      supabase.from('construction_milestones').select('*').eq('project_id', projectId).order('sort_order'),
-      supabase.from('construction_attendance').select('*').eq('project_id', projectId).order('date', { ascending: false }).limit(30),
-      supabase.from('construction_payment_records').select('*').eq('project_id', projectId).order('date', { ascending: false }),
-      supabase.from('construction_phases').select('*').eq('project_id', projectId).order('sort_order'),
-      supabase.from('construction_acceptances').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
-      supabase.from('construction_reminders').select('*').eq('project_id', projectId).order('due_date', { ascending: true }),
+      supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(400),
     ]);
     if (tRes.data) setTasks(tRes.data as SupabaseTask[]);
     if (lRes.data) setLogs(lRes.data as SupabaseDailyLog[]);
-    if (aRes.data) setApprovals(aRes.data as SupabaseApproval[]);
-    if (mRes.data) setMilestones(mRes.data as SupabaseMilestone[]);
-    if (attRes.data) setAttendance(attRes.data as SupabaseAttendance[]);
-    if (payRes.data) setPaymentRecords(payRes.data as SupabasePaymentRecord[]);
-    if (phRes.data) setPhases(phRes.data as SupabasePhase[]);
-    if (accRes.data) setAcceptances(accRes.data as ConstructionAcceptance[]);
-    if (remRes.data) setReminders(remRes.data as ConstructionReminder[]);
-
-    // daily_log_items phụ thuộc log id — tải sau khi có danh sách logs ở trên
-    if (lRes.data && lRes.data.length > 0) {
-      const logIds = lRes.data.map((l: any) => l.id);
-      const { data: itemsData } = await supabase.from('daily_log_items').select('*').in('daily_log_id', logIds);
-      if (itemsData) setDailyLogItems(itemsData as DailyLogItem[]);
-    } else {
-      setDailyLogItems([]);
-    }
-    // acceptance_items phụ thuộc acceptance id
-    if (accRes.data && accRes.data.length > 0) {
-      const accIds = accRes.data.map((a: any) => a.id);
-      const { data: accItemsData } = await supabase.from('construction_acceptance_items').select('*').in('acceptance_id', accIds).order('sort_order');
-      if (accItemsData) setAcceptanceItems(accItemsData as ConstructionAcceptanceItem[]);
-    } else {
-      setAcceptanceItems([]);
-    }
     setLoading(false);
   }, []);
 
@@ -762,10 +733,7 @@ export const useSiteData = () => {
   // ── INIT ──
   useEffect(() => {
     loadProjects();
-    loadSubcontractors();
-    loadNotifications();
-    loadApprovals();
-  }, [loadProjects, loadSubcontractors, loadNotifications, loadApprovals]);
+  }, [loadProjects]);
 
   // Computed: attendance summary for a project
   const getAttendanceSummary = (projectId: string) => {

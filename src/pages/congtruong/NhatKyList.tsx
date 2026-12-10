@@ -7,6 +7,7 @@ import { NOTE_TAGS, noteText } from './reportText'
 import { VoiceButton } from './VoiceInput'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
+import { ThumbImg } from './Thumb'
 import { HienTruongView } from './HienTruongView'
 import { buildDiaryPdf } from './diaryPdf'
 import { shareOrDownloadPdf } from './defectPdf'
@@ -93,7 +94,7 @@ const NoteCard = ({ q, tasks, canWrite, onChanged, onRefreshTask, onView }: { q:
             <div className="flex gap-2.5">
                 {urls[0]
                     ? <button type="button" onClick={() => onView(urls, [parsed.text, floor0, q.work_item].filter(Boolean).join(' · '))} className="relative shrink-0 w-20 h-20 rounded-lg overflow-hidden bg-slate-100">
-                        <img src={urls[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
+                        <ThumbImg src={urls[0]} className="w-full h-full object-cover" />
                         {urls.length > 1 && <span className="absolute bottom-0.5 right-0.5 text-[10px] font-bold text-white bg-black/70 rounded px-1">+{urls.length - 1}</span>}
                     </button>
                     : <div className="shrink-0 w-20 h-20 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-center">Không ảnh</div>}
@@ -203,7 +204,7 @@ const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = fals
         setBusy('')
     }
 
-    if (!days.length) return <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">Chưa có nhật ký nào. Trong ngày bấm <b>Ghi nhanh</b>, cuối ngày bấm <b>Báo cáo → Công ty</b>.</div>
+    if (!days.length) return <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">Chưa có nhật ký nào. Trong ngày bấm <b>Chụp</b>, cuối ngày bấm <b>Báo cáo → Công ty</b>.</div>
 
     return (
         <div className="space-y-2">
@@ -224,7 +225,6 @@ const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = fals
                         return error ? 'Không xoá được: ' + error.message : null
                     },
                 }))(viewer.note) : {})} />}
-            <p className="text-[12px] text-slate-500 px-1">Mỗi ghi nhanh: bấm ảnh để xem to, bấm bút để sửa, xoá hoặc chuyển thành lỗi giao đội.</p>
             {msg && <p className="text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">{msg}</p>}
             {days.map(d => {
                 const nPhotos = d.quick.reduce((n, q) => n + (q.photo_urls?.length || 0), 0) || d.full?.photo_urls?.length || 0

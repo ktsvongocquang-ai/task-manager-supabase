@@ -17,6 +17,7 @@ import { clientDue, clientSent, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { VoiceButton } from './VoiceInput'
 import { PhotoViewer } from './PhotoViewer'
+import { ThumbImg } from './Thumb'
 import type { Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 import { useAuthStore } from '../../store/authStore'
@@ -91,7 +92,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         ;(async () => {
             // select('*') để vẫn chạy khi DB chưa có cột task_id (chưa chạy migration 20261208_hang_muc_gon.sql)
             const [lRes, eRes] = await Promise.all([
-                supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }),
+                supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }).limit(400),
                 canSeeMoney
                     ? supabase.from('construction_expenses').select('*').eq('project_id', projectId).order('date', { ascending: false })
                     : Promise.resolve({ data: [] as Expense[] }),
@@ -580,7 +581,7 @@ const Section = ({ title, icon, right, children }: { title: string; icon?: React
 )
 
 const Thumb = ({ url, label, more = 0, onOpen }: { url?: string; label: string; more?: number; onOpen: () => void }) => url
-    ? <button type="button" onClick={onOpen} className="relative block w-14 h-14 rounded-lg overflow-hidden bg-slate-100 border border-slate-200"><img src={url} alt={`Ảnh ${label.toLowerCase()}`} className="w-full h-full object-cover" />{more > 0 && <span className="absolute bottom-0.5 right-0.5 text-[10px] font-bold text-white bg-black/70 rounded px-1">+{more}</span>}</button>
+    ? <button type="button" onClick={onOpen} className="relative block w-14 h-14 rounded-lg overflow-hidden bg-slate-100 border border-slate-200"><ThumbImg src={url} alt={`Ảnh ${label.toLowerCase()}`} className="w-full h-full object-cover" />{more > 0 && <span className="absolute bottom-0.5 right-0.5 text-[10px] font-bold text-white bg-black/70 rounded px-1">+{more}</span>}</button>
     : <div className="w-14 h-14 rounded-lg border border-dashed border-slate-300 text-[10px] text-slate-400 flex items-center justify-center">{label}</div>
 
 const fmtD = (s?: string | null) => { if (!s) return ''; const [y, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${y}` }

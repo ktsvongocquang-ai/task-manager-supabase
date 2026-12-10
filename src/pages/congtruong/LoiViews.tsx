@@ -11,6 +11,7 @@ import {
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { saveIssue } from './issueStore'
 import { VoiceButton } from './VoiceInput'
+import { ThumbImg } from './Thumb'
 import { InAppCamera } from './InAppCamera'
 import { canUseInAppCamera, groupIndex, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
@@ -68,7 +69,7 @@ const Chips = ({ values, value, onPick, max = 10 }: { values: string[]; value: s
     <div className="flex flex-wrap gap-1.5">
         {values.slice(0, max).map(v => (
             <button key={v} type="button" onClick={() => onPick(fold(v) === fold(value) ? '' : v)}
-                className={`px-3 py-2 rounded-full text-sm border ${fold(v) === fold(value) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{v}</button>
+                className={`px-3 min-h-[44px] rounded-full text-sm border ${fold(v) === fold(value) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{v}</button>
         ))}
     </div>
 )
@@ -118,6 +119,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [doneView, setDoneView] = useState(false)
     const camRef = useRef<HTMLInputElement>(null)
     const titleRef = useRef<HTMLTextAreaElement>(null)
+    const batch0 = useRef(0)
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
     const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
     useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
@@ -184,6 +186,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         const missing = groups.findIndex(g => !titleOf(g))
         if (missing >= 0) { setErr(groups.length > 1 ? `Lỗi ${missing + 1} chưa có mô tả — bấm Nói hoặc chạm chữ có sẵn (Bộp, Nứt…).` : 'Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
         setSaving(true); setErr(''); setNote('')
+        batch0.current = batch.length
         let nextBatch = [...batch]
         let status: 'sent' | 'queued' = 'sent'
         for (const g of groups) {
@@ -198,6 +201,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             if (res.status === 'queued') status = 'queued'
             const urls = g.photos.map(p => p.url)
             nextBatch = [...nextBatch, { taskName: task.name, issue: { ...issue, photos: urls }, urls }]
+            setBatch(nextBatch)
             // bỏ ảnh đã lưu khỏi danh sách (lỗi giữa chừng thì phần chưa lưu vẫn còn)
             setPhotos(ps => ps.filter(p => !urls.includes(p.url)))
         }
@@ -259,7 +263,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         </div>}
         {cam && <InAppCamera title="Chụp lỗi" mode="loi" hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
-        <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={close}>
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={photos.length ? undefined : close}>
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2">
                     <div className="flex-1 font-bold text-slate-900">Chụp lỗi{fixedTask ? ` · ${fixedTask.name}` : ''}{savedCount ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {savedCount}</span> : null}</div>
@@ -382,7 +386,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         Lưu & chụp tiếp
                     </button>
                     <button onClick={() => save(false)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold disabled:opacity-40">
-                        {saving ? 'Đang lưu…' : 'Lưu'}
+                        {saving ? (groups.length > 1 ? `Đang lưu ${Math.min(batch.length - batch0.current + 1, groups.length)}/${groups.length}…` : 'Đang lưu…') : 'Lưu'}
                     </button>
                     </div>
                 </div>
@@ -509,7 +513,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
 
             {shown.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
-                    {rows.length ? 'Không có lỗi khớp bộ lọc.' : 'Chưa có lỗi nào. Bấm "Chụp lỗi" để ghi lỗi đầu tiên.'}
+                    {rows.length ? 'Không có lỗi khớp bộ lọc.' : 'Chưa có lỗi nào. Bấm Chụp, ảnh nào là lỗi thì bấm "Lỗi?".'}
                 </div>
             ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -519,7 +523,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                         return (
                             <button key={issue.id} onClick={() => onOpenTask(task.id)} className="text-left bg-white rounded-xl border border-slate-200 overflow-hidden">
                                 <div className="relative aspect-[4/3] bg-slate-100">
-                                    {photo && <img src={photo} alt="" loading="lazy" className="w-full h-full object-cover" />}
+                                    {photo && <ThumbImg src={photo} w={600} className="w-full h-full object-cover" />}
                                     <span className={`absolute top-1.5 left-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full text-white ${issue.status === 'RESOLVED' ? 'bg-emerald-600' : issue.status === 'FIXING' ? 'bg-amber-500' : 'bg-rose-600'}`}>
                                         {issue.status === 'RESOLVED' ? 'Đã sửa' : isWaitingCheck(issue) ? 'Chờ kiểm' : issue.status === 'FIXING' ? 'Đang sửa' : 'Chưa sửa'}
                                     </span>

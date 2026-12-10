@@ -120,7 +120,7 @@ export const SiteHome = () => {
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
     // Công trình đã nối Google Sheet: mọi tab chỉ dùng hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu) — chụp lỗi/ghi nhanh không gắn nhầm vào hạng mục mẫu cũ.
     const sheetLinked = tasks.filter(t => (t.tags || []).includes('sheet')).length
-    const progressTasks = sheetLinked ? tasks.filter(t => (t.tags || []).includes('sheet') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks
+    const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => (t.tags || []).includes('sheet') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
 
     useEffect(() => {
         if (!isRestrictedRole || !profile?.id) { setAssignedProjectIds(null); return }
@@ -144,10 +144,12 @@ export const SiteHome = () => {
     }, [selectedProjectId, loadProjectDetails])
 
     useEffect(() => {
+        // Danh sách nhân sự chỉ dùng khi Admin gán người vào công trình
+        if (profile?.role !== 'Admin') return
         supabase.from('profiles').select('id, full_name, role').order('full_name').then(({ data }) => {
             if (data) setProfileOptions(data as any)
         })
-    }, [])
+    }, [profile?.role])
 
     const openQuickAction = (mode: DiaryMode) => {
         setDiaryScope('project')
