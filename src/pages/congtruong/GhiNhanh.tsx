@@ -5,7 +5,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import {
-    DEFAULT_FLOORS, allIssues, computeRow, defectCode, distinctValues, fold, splitWorkItems, todayLocal,
+    DEFAULT_FLOORS, allIssues, canMarkDone, computeRow, defectCode, distinctValues, fold, isTaskDone, quickFields, splitWorkItems, todayLocal,
     type LogLike,
 } from './hangMucLogic'
 import { VoiceButton } from './VoiceInput'
@@ -296,6 +296,14 @@ async function urlToFile(url: string, name: string): Promise<File | null> {
     } catch { return null }
 }
 
+/** Ô chữ 1 dòng, dài thì tự xuống dòng (không cắt chữ như input). Enter không tạo dòng mới. */
+const AutoText = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) => {
+    const ref = useRef<HTMLTextAreaElement>(null)
+    useEffect(() => { const el = ref.current; if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' } }, [value])
+    return <textarea ref={ref} rows={1} aria-label={label} value={value} onChange={e => onChange(e.target.value.replace(/\n/g, ' '))}
+        className="flex-1 min-w-0 py-2 text-[15px] leading-snug text-slate-900 bg-transparent outline-none resize-none overflow-hidden" />
+}
+
 export const DayReport = ({ projectId, projectName, authorName, engineerId, tasks, logs, onSaved, onOpenFullDiary, onClose }: ReportProps) => {
     const today = todayLocal()
     const [aud, setAud] = useState<Audience>('khach')
@@ -338,10 +346,15 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     /** Gõ vài chữ (có/không dấu) → tối đa 5 hạng mục khớp trong bảng tiến độ, bỏ cái đã có trong danh sách. */
     const match = (q: string, have: string[]) => { const f = fold(q.trim()); if (f.length < 2) return []; const got = new Set(have.map(x => fold(x))); return [...new Set(tasks.map(t => t.name))].filter(n => fold(n).includes(f) && !got.has(fold(n)) && fold(n) !== f).slice(0, 5) }
     const ST_SHORT: Record<string, string> = { 'Hoàn thành': 'Xong', 'Đang hoàn thiện': 'Hoàn thiện', 'Đang thi công': 'Đang làm' }
-    const TEAM_KEY = 'dqh.bc.team.' + projectId
-    const [team, setTeam] = useState(() => { try { return localStorage.getItem(TEAM_KEY) || '' } catch { return '' } })
+    // Tổ đội: chọn được nhiều tổ, lưu thành "Tổ A, Tổ B". Mở form là trống (không tự lấy lại lần trước); đã lưu hôm nay thì lấy lại đúng cái đã lưu.
+    const [team, setTeam] = useState(() => /^Tổ đội: (.+)$/m.exec(existing?.notes || '')?.[1]?.trim() || '')
+    const crew = team.split(',').map(x => x.trim()).filter(Boolean)
+    const toggleTeam = (t: string) => setTeam(crew.includes(t) ? crew.filter(x => x !== t).join(', ') : [...crew, t].join(', '))
+    const [teamDraft, setTeamDraft] = useState('')
+    const addTeam = () => { const t = teamDraft.trim().replace(/,/g, ' '); if (t && !crew.some(x => fold(x) === fold(t))) setTeam([...crew, t].join(', ')); setTeamDraft(''); setTeamType(false) }
     const teamOpts = useMemo(() => [...new Set(tasks.map(t => (t.subcontractor || '').trim()).filter(Boolean))].slice(0, 20), [tasks])
     const [teamType, setTeamType] = useState(false)
+    const [ticked, setTicked] = useState(0)        // số hạng mục vừa được tick xong bên Tiến độ
     const [stOpen, setStOpen] = useState('')      // id dòng đang mở chọn trạng thái
     /** Sau khi gửi chữ: bước 2 gửi ảnh (Zalo hay bỏ chữ nếu gửi chung với ảnh, nên tách 2 lần như cách giám sát vẫn làm). */
     const [step2, setStep2] = useState(false)
@@ -360,13 +373,31 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const [offC, setOffC] = useState<Set<string>>(new Set())
     const clientChosen = clientPhotos.filter(p => !offC.has(p.url)).slice(0, 12)
 
+    const doneTargets = () => {
+        const out: SupabaseTask[] = []
+        for (const it of items) {
+            if (it.st !== 'Hoàn thành') continue
+            const t = tasks.find(x => fold(x.name) === fold(it.text.trim()))
+            if (t && !isTaskDone(t) && canMarkDone(t) && !out.includes(t)) out.push(t)
+        }
+        return out
+    }
+    const doneBlocked = () => items.filter(it => it.st === 'Hoàn thành').map(it => tasks.find(x => fold(x.name) === fold(it.text.trim()))).filter((t): t is SupabaseTask => !!t && !isTaskDone(t) && !canMarkDone(t))
+    const syncDone = async (): Promise<number> => {
+        let n = 0
+        for (const t of doneTargets()) {
+            const { error } = await supabase.from('construction_tasks').update(quickFields(t.tags, 100)).eq('id', t.id)
+            if (!error) n++
+        }
+        return n
+    }
     const reportBody = () => ({ body: items.filter(i => i.text.trim()).map(workItemLine).join('\n'), plan: tm.map(x => x.trim()).filter(Boolean).map(x => '- ' + x).join('\n') })
     /** Lưu nhật ký hôm nay (việc đã làm, ngày mai, nhân công, thời tiết, tổ đội) + đưa ảnh thêm từ máy vào app. */
     const saveReport = async (): Promise<boolean> => {
         const { body, plan } = reportBody()
         setWork(body); setTomorrow(plan)
-        try { if (team.trim()) localStorage.setItem(TEAM_KEY, team.trim()) } catch { /* bỏ qua */ }
         const ok = await saveDiary({ work: body, tomorrow: plan })
+        if (ok) { const n = await syncDone(); setTicked(n); if (n) onSaved() }
         const fresh = extra.filter(e => !e.saved)
         if (ok && fresh.length) {
             const r = await saveQuickNote({ id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, projectId, date: today, text: '', taskName: null, floor: null, tag: null, engineerId: engineerId || null, at: Date.now() }, fresh.map(e => e.blob))
@@ -515,14 +546,14 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         </div>
     )
     // Thợ: 1 hàng. Chưa nhập mà hôm trước có số → hiện nút lấy lại số cũ ngay trong hàng.
-    const workersBlock = (
+    const workersBlock = (<>
                 <div className="flex items-center gap-1.5">
                     <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Thợ</span>
                     {numBox('chính', main, setMain)}{numBox('phụ', sub, setSub)}
-                    {!main && !sub && (lastMain != null || lastSub != null) && <button type="button" aria-label="Như lần trước" onClick={() => { setMain(String(lastMain ?? '')); setSub(String(lastSub ?? '')) }}
-                        className="shrink-0 px-2 min-h-[36px] rounded-lg border border-slate-200 bg-white text-[12px] text-slate-700">↺ {lastMain ?? 0}+{lastSub ?? 0}</button>}
                 </div>
-    )
+                {!main && !sub && (lastMain != null || lastSub != null) && <button type="button" onClick={() => { setMain(String(lastMain ?? '')); setSub(String(lastSub ?? '')) }}
+                    className="ml-[62px] -mt-0.5 block text-left text-[12px] text-slate-600 underline underline-offset-2 min-h-[28px]">Như hôm trước: {lastMain ?? 0} chính · {lastSub ?? 0} phụ</button>}
+    </>)
     const ratingCls = (r: string, on: boolean) => on ? (r === 'Tốt' ? 'bg-emerald-700 text-white border-emerald-700 font-semibold' : r === 'Kém' ? 'bg-rose-700 text-white border-rose-700 font-semibold' : 'bg-amber-600 text-white border-amber-600 font-semibold') : 'bg-white text-slate-700 border-slate-200'
     const allGood = RATING_KEYS.every(([k]) => ratings[k] === 'Tốt')
     const hasIssue = !ratingsUnset(ratings) && !allGood
@@ -591,10 +622,10 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     <div className="flex items-center gap-1.5">
                         <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Tổ đội</span>
                         <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
-                            {teamOpts.slice(0, 6).map(t => <button key={t} type="button" aria-pressed={team === t} onClick={() => { setTeam(team === t ? '' : t); setTeamType(false) }} className={`shrink-0 px-3 min-h-[36px] rounded-full text-[13px] border ${team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
-                            {(teamType || !teamOpts.length || (!!team && !teamOpts.slice(0, 6).includes(team)))
-                                ? <input autoFocus={teamType} value={teamOpts.slice(0, 6).includes(team) ? '' : team} onChange={e => setTeam(e.target.value)} placeholder="Gõ tên tổ" className="shrink-0 w-32 px-3 min-h-[36px] rounded-full border border-slate-300 text-[13px] bg-white text-slate-900 outline-none" />
-                                : <button type="button" onClick={() => { setTeam(''); setTeamType(true) }} className="shrink-0 px-3 min-h-[36px] rounded-full border border-dashed border-slate-300 text-[13px] text-slate-600">+ Khác</button>}
+                            {[...teamOpts.slice(0, 6), ...crew.filter(t => !teamOpts.slice(0, 6).includes(t))].map(t => <button key={t} type="button" aria-pressed={crew.includes(t)} onClick={() => toggleTeam(t)} className={`shrink-0 px-3 min-h-[36px] rounded-full text-[13px] border ${crew.includes(t) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
+                            {teamType || !teamOpts.length
+                                ? <input autoFocus={teamType} value={teamDraft} onChange={e => setTeamDraft(e.target.value)} onBlur={addTeam} onKeyDown={e => { if (e.key === 'Enter') addTeam() }} placeholder="Gõ tên tổ" className="shrink-0 w-32 px-3 min-h-[36px] rounded-full border border-slate-300 text-[13px] bg-white text-slate-900 outline-none" />
+                                : <button type="button" onClick={() => setTeamType(true)} className="shrink-0 px-3 min-h-[36px] rounded-full border border-dashed border-slate-300 text-[13px] text-slate-600">+ Khác</button>}
                         </div>
                     </div>
                     {workersBlock}
@@ -623,7 +654,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                         {items.map(it => (
                             <div key={it.id} className="px-2.5 py-1.5 border-t border-slate-100 first:border-0">
                               <div className="w-full flex items-center gap-1.5">
-                                <input value={it.text} onChange={e => edit(l => l.map(x => x.id === it.id ? { ...x, text: e.target.value } : x))} className="flex-1 min-w-0 py-2 text-[15px] text-slate-900 bg-transparent outline-none" />
+                                <AutoText label="Việc đã làm" value={it.text} onChange={v => edit(l => l.map(x => x.id === it.id ? { ...x, text: v } : x))} />
                                 <button type="button" aria-expanded={stOpen === it.id} onClick={() => setStOpen(stOpen === it.id ? '' : it.id)}
                                     className={`shrink-0 px-2.5 min-h-[32px] rounded-full text-[12px] border ${it.st === 'Hoàn thành' ? 'bg-emerald-700 text-white border-emerald-700 font-bold' : it.st ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-500 border-dashed border-slate-300'}`}>{ST_SHORT[it.st] || 'Trạng thái'}</button>
                                 <button type="button" aria-label="Bỏ dòng" onClick={() => edit(l => l.filter(x => x.id !== it.id))} className="shrink-0 w-9 h-9 flex items-center justify-center text-slate-400"><X className="w-4 h-4" /></button>
@@ -652,7 +683,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     <div className="bg-white rounded-xl border border-slate-200">
                         {tm.map((x, k) => (
                             <div key={k} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 border-t border-slate-100 first:border-0">
-                                <input value={x} onChange={e => setTm(l => l.map((y, q) => q === k ? e.target.value : y))} className="flex-1 min-w-0 py-2 text-[15px] text-slate-900 bg-transparent outline-none" />
+                                <AutoText label="Việc ngày mai" value={x} onChange={v => setTm(l => l.map((y, q) => q === k ? v : y))} />
                                 <button type="button" aria-label="Bỏ dòng" onClick={() => setTm(l => l.filter((_, q) => q !== k))} className="shrink-0 w-9 h-9 flex items-center justify-center text-slate-400"><X className="w-4 h-4" /></button>
                             </div>
                         ))}
@@ -673,7 +704,16 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-bold tracking-wide text-slate-500">GHI CHÚ / SỰ CỐ · nội bộ, không gửi khách</p><VoiceButton label="" onText={t => setEvents(x => appendSpoken(x, t))} /></div>
                     <textarea value={events} onChange={e => setEvents(e.target.value)} rows={2} placeholder="Gõ vấn đề phát sinh, đề xuất…" className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
                 </div>
-                <p className="text-[12px] text-slate-500">Gửi Zalo 2 bước như giám sát vẫn làm: chữ trước, ảnh sau. Lỗi và mã lỗi không vào tin này.</p>
+                <div>
+                    <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">TIN SẼ GỬI VÀO ZALO{photoCount ? ` · sau đó ${photoCount} ảnh` : ''}</p>
+                    {items.some(i => i.text.trim())
+                        ? <div data-preview className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 text-[14px] leading-relaxed text-slate-900 whitespace-pre-wrap break-words">{zaloReport({ day: today, session, items, tomorrow: tm })}</div>
+                        : <p className="text-[13px] text-slate-500">Chưa có việc nào — thêm việc đã làm ở trên.</p>}
+                    {doneTargets().length > 0 && <p className="mt-1.5 text-[12px] text-emerald-800">Khi lưu sẽ tick <b>Xong</b> bên Tiến độ: {doneTargets().map(t => t.name).join('; ')}.</p>}
+                    {doneBlocked().length > 0 && <p className="mt-1 text-[12px] text-rose-700">Chưa tick được vì còn lỗi mở: {doneBlocked().map(t => t.name).join('; ')}.</p>}
+                    {ticked > 0 && <p className="mt-1 text-[12px] text-emerald-800">Đã tick xong {ticked} hạng mục bên Tiến độ.</p>}
+                    <p className="mt-1 text-[12px] text-slate-500">Thợ, thời tiết, tổ đội, ghi chú chỉ lưu vào nhật ký nội bộ, không nằm trong tin này.</p>
+                </div>
             </>}
 
             {aud === 'congty' && <>
