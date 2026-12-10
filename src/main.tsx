@@ -12,8 +12,19 @@ startA11yHelpers()
 // - kiểm tra bản mới 5 phút/lần và mỗi lần quay lại app (không còn 15 giây/lần tốn mạng 4G ở công trường);
 // - có bản mới thì chỉ tải lại khi app đang ẩn (chuyển sang app khác, khoá màn hình) — không bao giờ
 //   tải lại giữa lúc đang điền nhật ký hay phiếu.
+// - riêng lúc VỪA MỞ app (10 giây đầu, chưa chạm gì) mà đã có bản mới thì nạp luôn — mở app là thấy bản mới,
+//   không còn kẹt bản cũ cho tới khi chuyển app khác.
 let updatePending = false;
-const applyUpdateIfSafe = () => { if (updatePending && document.visibilityState === 'hidden') updateSW(true); };
+const openedAt = Date.now();
+let touched = false;
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { touched = true; }, { once: true, capture: true });
+const justOpened = () => {
+  if (touched || Date.now() - openedAt > 10000) return false;
+  // chống vòng lặp tải lại: mỗi phút chỉ tự nạp lúc mở 1 lần
+  try { const k = 'dqh.sw.autoreload'; const last = Number(sessionStorage.getItem(k) || 0); if (Date.now() - last < 60000) return false; sessionStorage.setItem(k, String(Date.now())); } catch { return false; }
+  return true;
+};
+const applyUpdateIfSafe = () => { if (updatePending && (document.visibilityState === 'hidden' || justOpened())) updateSW(true); };
 const updateSW = IS_PUBLIC ? (() => Promise.resolve()) as unknown as ReturnType<typeof registerSW> : registerSW({
   immediate: true,
   onNeedRefresh() {
@@ -22,6 +33,8 @@ const updateSW = IS_PUBLIC ? (() => Promise.resolve()) as unknown as ReturnType<
   },
   onRegisteredSW(_swUrl, registration) {
     if (!registration) return;
+    // Bản mới đã tải xong từ lần trước và đang chờ → áp dụng ngay khi mở
+    if (registration.waiting) { updatePending = true; applyUpdateIfSafe(); }
     setInterval(() => { registration.update(); }, 5 * 60 * 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') registration.update();

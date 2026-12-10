@@ -120,6 +120,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const camRef = useRef<HTMLInputElement>(null)
     const titleRef = useRef<HTMLTextAreaElement>(null)
     const batch0 = useRef(0)
+    const [moreOpen, setMoreOpen] = useState(false)
+    const teamBox = useRef<HTMLDivElement>(null)
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
     const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
     useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
@@ -179,7 +181,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     }, [photos])
 
     const save = async (keepGoing: boolean) => {
-        if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); return }
+        if (!team.trim()) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); teamBox.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
         if (!task) { setErr('Chọn hạng mục của lỗi.'); return }
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
         const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
@@ -294,7 +296,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         </>}
                     </div>
 
-                    {/* 2. Nói mô tả ngay sau khi chụp — nút to, như Ghi nhanh */}
+                    {/* 2. Mô tả — ảnh nào cũng đã có lời (nói lúc chụp) thì ẩn, form chỉ còn chọn đội */}
+                    {!(photos.length > 0 && photos.every(p => (p.text || '').trim())) && <>
                     <div>
                         <VoiceButton key={savedCount} big label="Bấm để nói mô tả lỗi" onText={s => setTitle(t => appendSpoken(t, s))} onFallback={() => titleRef.current?.focus()} />
                         <textarea ref={titleRef} value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="VD: Gạch bộp 2 viên sát cửa"
@@ -304,27 +307,15 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                                 className="px-2.5 py-1.5 rounded-full text-[13px] border bg-white border-slate-200 text-slate-700">{ph}</button>)}
                         </div>
                     </div>
+                    </>}
 
                     {/* 2. Đội (bắt buộc) */}
-                    <div>
+                    <div ref={teamBox}>
                         <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Đội chịu trách nhiệm <span className="text-rose-600">*</span></p>
                         {opts.teams.length > 0 && <Chips values={opts.teams} value={team} onPick={chooseTeam} max={6} />}
                         <input value={team} onChange={e => chooseTeam(e.target.value)} list="dqh-teams" placeholder={opts.teams.length ? 'Đội khác: gõ tên đội / NCC' : 'Gõ tên đội / NCC'}
                             className="mt-1.5 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
                         <datalist id="dqh-teams">{opts.teamSuggest.map(t => <option key={t} value={t} />)}</datalist>
-                    </div>
-
-                    {/* 3. Vị trí: tầng + khu vực (nhớ lần trước) */}
-                    <div>
-                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Tầng</p>
-                        <Chips values={opts.floors} value={floor} onPick={setFloor} />
-                    </div>
-                    <div>
-                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Khu vực</p>
-                        <input value={area} onChange={e => setArea(e.target.value)} placeholder="VD: WC master, sảnh, cầu thang bậc 3…" list="dqh-areas"
-                            className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
-                        <datalist id="dqh-areas">{opts.areas.map(a => <option key={a} value={a} />)}</datalist>
-                        {opts.areas.length > 0 && <div className="mt-1.5"><Chips values={opts.areas} value={area} onPick={setArea} max={6} /></div>}
                     </div>
 
                     {/* 4. Hạng mục (tự chọn nếu đội chỉ có 1 việc đang chạy) */}
@@ -350,6 +341,25 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         </div>
                     )}
 
+                    {/* Chi tiết phụ gom sau 1 nút: tầng, khu vực, mức độ, hạn, nguyên nhân (đều có giá trị mặc định) */}
+                    <button type="button" onClick={() => setMoreOpen(v => !v)} className="w-full flex items-center justify-between px-3 py-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-700">
+                        <span className="font-semibold">Thêm chi tiết</span>
+                        <span className="text-[13px] text-slate-500 truncate ml-2">{[floor, area, severity === 'HIGH' ? 'Nặng' : 'Nhẹ', due ? 'hạn ' + due.slice(8, 10) + '/' + due.slice(5, 7) : ''].filter(Boolean).join(' · ')} {moreOpen ? '▲' : '▼'}</span>
+                    </button>
+                    {moreOpen && <>
+                    {/* 3. Vị trí: tầng + khu vực (nhớ lần trước) */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Tầng</p>
+                        <Chips values={opts.floors} value={floor} onPick={setFloor} />
+                    </div>
+                    <div>
+                        <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Khu vực</p>
+                        <input value={area} onChange={e => setArea(e.target.value)} placeholder="VD: WC master, sảnh, cầu thang bậc 3…" list="dqh-areas"
+                            className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                        <datalist id="dqh-areas">{opts.areas.map(a => <option key={a} value={a} />)}</datalist>
+                        {opts.areas.length > 0 && <div className="mt-1.5"><Chips values={opts.areas} value={area} onPick={setArea} max={6} /></div>}
+                    </div>
+
                     {/* 5. Mức độ → hạn sửa */}
                     <div>
                         <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Mức độ</p>
@@ -372,6 +382,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                             </select>
                         </label>
                     </div>
+
+                    </>}
 
                 </div>
 
