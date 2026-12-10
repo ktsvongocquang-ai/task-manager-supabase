@@ -116,7 +116,7 @@ test('tin cho đội: mỗi đội 1 đoạn ngắn + link PDF, không dán link
   assert.equal(r.doi.length, 2);
   const son = r.doi.find(d => d.doi === 'Tổ sơn');
   assert.equal(son.so_loi, 2);
-  assert.match(son.text, /📄 Ảnh \+ PDF: https:\/\/dqh\.vercel\.app\/l\/[\w.-]+\.pdf/);
+  assert.match(son.text, /📄 Ảnh \+ PDF: https:\/\/sdqh\.vercel\.app\/l\/[\w.-]+\.pdf/);
   assert.doesNotMatch(r.text, /storage\/v1\/object/, 'không dán link ảnh dài vào tin');
   assert.match(r.text, /Tổng hợp mọi đội/);
   assert.equal(r.pdf_tong.length, 1);
