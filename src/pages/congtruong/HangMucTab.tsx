@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Plus, Receipt, Send, Users, X } from 'lucide-react'
+import { saveTaskFields, startWriteSync } from './writeQueue'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { quickFields,
@@ -56,9 +57,11 @@ const STAGE_LABEL: Record<Stage, string> = { todo: 'Chưa làm', doing: 'Đang l
 const uploadPhoto = uploadIssuePhoto
 
 /** Ghi vài cột của hạng mục (trạng thái, %, tags) — KHÔNG ghi lại mảng lỗi, tránh xoá lỗi người khác vừa thêm. */
-async function updateTaskFields(taskId: string, fields: Partial<Pick<SupabaseTask, 'status' | 'progress' | 'tags'>>) {
-    const { error } = await supabase.from('construction_tasks').update(fields).eq('id', taskId)
-    return error ? error.message : null
+/** Lưu trạng thái / % / thẻ của hạng mục. Mất sóng thì xếp hàng chờ trên máy và coi như đã lưu (QUEUED) — có sóng tự gửi. */
+const QUEUED = 'QUEUED'
+async function updateTaskFields(taskId: string, fields: Partial<Pick<SupabaseTask, 'status' | 'progress' | 'tags'>>): Promise<string | null> {
+    const r = await saveTaskFields(taskId, fields as Record<string, unknown>)
+    return r.ok ? (r.queued ? QUEUED : null) : r.error
 }
 
 export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, canWrite, canSeeMoney, onRefreshTask, onOpenDiary, mode = 'all', onOpenGantt }: Props) => {
@@ -74,6 +77,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [capture, setCapture] = useState<SupabaseTask | null | undefined>(undefined)
     const [pending, setPending] = useState(0)
     const [toast, setToast] = useState('')
+    const tasksRef = useRef(tasks); tasksRef.current = tasks
     const [quickOpen, setQuickOpen] = useState(false)
     const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
@@ -114,6 +118,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         const stop = startIssueSync(ids => { ids.forEach(id => onRefreshTask(id)) })
         return () => { alive = false; off(); stop() }
     }, [projectId, onRefreshTask])
+
+    // Tick / % / nhật ký chờ gửi (mất sóng): có sóng lại tự gửi rồi tải lại
+    useEffect(() => startWriteSync(() => { tasksRef.current.forEach(t => void onRefreshTask(t.id)); void loadExtra() }), [onRefreshTask, loadExtra])
 
     // Ghi nhanh chờ gửi (mất sóng): có sóng lại tự gửi rồi tải lại nhật ký
     useEffect(() => {
@@ -169,6 +176,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         if (!canWrite) return false
         if (pct >= 100 && !canMarkDone(task)) { setToast('Còn lỗi mở — đóng hết lỗi rồi mới tick Xong.'); return false }
         const err = await updateTaskFields(task.id, quickFields(task.tags, pct))
+        if (err === QUEUED) { setToast('Mất sóng — đã lưu trên máy, có sóng sẽ tự gửi'); return true }
         if (err) { setToast('Không lưu được: ' + err); return false }
         setToast(pct >= 100 ? 'Đã xong ✓' : `Đã lưu ${pct}%`)
         void onRefreshTask(task.id)
@@ -422,7 +430,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
     const [showExpenseForm, setShowExpenseForm] = useState(false)
     const [editId, setEditId] = useState<string | null>(null)
     const [viewer, setViewer] = useState<{ urls: string[]; title: string; caption?: string; issue?: SiteIssue } | null>(null)
-    const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '' })
+    const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '', due: '' })
 
     const setStage = async (next: Stage) => {
         setMsg('')
@@ -434,7 +442,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
         const err = await updateTaskFields(task.id, fields)
         if (!err) await onRefreshTask(task.id)
         setBusy(null)
-        setMsg(err ? 'Không lưu được: ' + err : next === 'done' ? 'Đã chuyển hạng mục sang Xong.' : 'Đã lưu.')
+        setMsg(err === QUEUED ? 'Mất sóng — đã lưu trên máy, có sóng sẽ tự gửi.' : err ? 'Không lưu được: ' + err : next === 'done' ? 'Đã chuyển hạng mục sang Xong.' : 'Đã lưu.')
     }
 
     const saveForecast = async (date: string) => {
@@ -443,7 +451,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
         const err = await updateTaskFields(task.id, { tags: withForecast(task.tags, date || null) })
         if (!err) await onRefreshTask(task.id)
         setBusy(null)
-        if (err) setMsg('Không lưu được ngày dự kiến: ' + err)
+        if (err) setMsg(err === QUEUED ? 'Mất sóng — đã lưu trên máy, có sóng sẽ tự gửi.' : 'Không lưu được ngày dự kiến: ' + err)
     }
 
     const setIssue = async (id: string, patch: Partial<SiteIssue>) => {
@@ -454,11 +462,12 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
         if (err) setMsg('Không lưu được lỗi: ' + err)
     }
 
-    const startEdit = (i: SiteIssue) => { setEditId(i.id); setDraft({ title: i.title || '', floor: i.floor || '', area: i.area || '', team: i.team || '' }) }
+    const startEdit = (i: SiteIssue) => { setEditId(i.id); setDraft({ title: i.title || '', floor: i.floor || '', area: i.area || '', team: i.team || '', due: (i.dueDate || '').slice(0, 10) }) }
     const saveEdit = async () => {
         if (!editId) return
         const t = (v: string) => v.trim() || null
-        await setIssue(editId, { title: draft.title.trim(), floor: t(draft.floor), area: t(draft.area), team: t(draft.team) } as Partial<SiteIssue>)
+        if (!draft.title.trim()) { setMsg('Lỗi phải có mô tả.'); return }
+        await setIssue(editId, { title: draft.title.trim(), floor: t(draft.floor), area: t(draft.area), team: t(draft.team), dueDate: draft.due || null } as Partial<SiteIssue>)
         setEditId(null)
     }
     const deleteIssue = async (id: string) => {
@@ -587,6 +596,9 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 <input value={draft.area} onChange={e => setDraft(d => ({ ...d, area: e.target.value }))} placeholder="Khu vực: phòng ngủ 1…" className="px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm min-w-0" />
                                             </div>
                                             <input list="dqh-teams" value={draft.team} onChange={e => setDraft(d => ({ ...d, team: e.target.value }))} placeholder="Đội chịu trách nhiệm" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm" />
+                                            <label className="flex items-center gap-2 text-[13px] font-semibold text-slate-600">Hạn sửa
+                                                <input type="date" value={draft.due} onChange={e => setDraft(d => ({ ...d, due: e.target.value }))} className="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-base sm:text-sm min-h-[44px] font-normal text-slate-900" />
+                                            </label>
                                             <div className="flex gap-2">
                                                 <button onClick={saveEdit} disabled={busy === 'issues'} className="flex-1 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-bold disabled:opacity-50">Lưu</button>
                                                 <button onClick={() => setEditId(null)} className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600">Huỷ</button>
@@ -604,6 +616,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 {busy === 'photo-' + i.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}Ảnh đã sửa
                                                 <input type="file" accept="image/*" capture="environment" hidden onChange={e => { addAfterPhoto(i.id, e.target.files?.[0]); e.target.value = '' }} />
                                             </label>}
+                                            <button type="button" aria-label="Sửa lỗi" onClick={() => startEdit(i)} className={`${i.status === 'RESOLVED' ? 'ml-auto ' : ''}w-10 h-10 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700`}><Pencil className="w-4 h-4" /></button>
+                                            <button type="button" aria-label="Xoá lỗi" disabled={busy === 'issues'} onClick={() => deleteIssue(i.id)} className="w-10 h-10 flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 disabled:opacity-40"><Trash2 className="w-4 h-4" /></button>
                                         </div>}
                                     </div>
                                 )

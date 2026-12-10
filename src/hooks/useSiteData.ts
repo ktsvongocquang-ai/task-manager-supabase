@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
+import { cacheGet, cacheSet } from '../pages/congtruong/siteCache';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '../services/supabase';
 
 // ═══════════════════════════════════════════════════════════
@@ -158,15 +159,19 @@ export const useSiteData = () => {
   const [reminders, setReminders] = useState<ConstructionReminder[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+  const latestProject = useRef<string | null>(null);
 
   // ── PROJECTS ──
   const loadProjects = useCallback(async () => {
     setLoading(true);
+    // Hiện ngay danh sách lần trước (lưu trên máy), rồi tải bản mới đè lên.
+    let fresh = false;
+    void cacheGet<SupabaseProject[]>('projects').then(c => { if (c && !fresh) setProjects(prev => prev.length ? prev : c); });
     const { data } = await supabase
       .from('construction_projects')
       .select('*')
       .order('created_at', { ascending: false });
-    if (data) setProjects(data as SupabaseProject[]);
+    if (data) { fresh = true; setProjects(data as SupabaseProject[]); void cacheSet('projects', data); }
     setLoading(false);
   }, []);
 
@@ -206,12 +211,21 @@ export const useSiteData = () => {
     setCurrentProjectId(projectId);
     // Màn công trường bản gọn chỉ cần hạng mục + nhật ký. Các bảng cũ (duyệt, mốc, chấm công, thanh toán, giai đoạn,
     // nghiệm thu, nhắc việc, chi tiết nhật ký) không còn màn nào dùng → không tải, mở công trình còn 2 truy vấn thay vì 11.
+    // Hiện ngay bản lưu trên máy của công trình này (nếu có) trong lúc chờ máy chủ — sóng yếu vẫn thấy dữ liệu tức thì.
+    let fresh = false;
+    latestProject.current = projectId;
+    void cacheGet<{ tasks: SupabaseTask[]; logs: SupabaseDailyLog[] }>('pd:' + projectId).then(c => {
+      if (c && !fresh && latestProject.current === projectId) { setTasks(c.tasks || []); setLogs(c.logs || []); }
+    });
     const [tRes, lRes] = await Promise.all([
       supabase.from('construction_tasks').select('*').eq('project_id', projectId).order('created_at'),
       supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(400),
     ]);
+    if (latestProject.current !== projectId) { setLoading(false); return; }   // người dùng đã chuyển công trình khác trong lúc chờ
+    fresh = true;
     if (tRes.data) setTasks(tRes.data as SupabaseTask[]);
     if (lRes.data) setLogs(lRes.data as SupabaseDailyLog[]);
+    if (tRes.data && lRes.data) void cacheSet('pd:' + projectId, { tasks: tRes.data, logs: lRes.data });
     setLoading(false);
   }, []);
 

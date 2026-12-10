@@ -1,3 +1,4 @@
+import { saveDiaryRow, saveTaskFields } from './writeQueue'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stampImage } from './stampPhoto'
 import { AlertTriangle, Camera, CheckCircle2, CloudOff, ImagePlus, Loader2, Send, X } from 'lucide-react'
@@ -386,8 +387,8 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const syncDone = async (): Promise<number> => {
         let n = 0
         for (const t of doneTargets()) {
-            const { error } = await supabase.from('construction_tasks').update(quickFields(t.tags, 100)).eq('id', t.id)
-            if (!error) n++
+            const r = await saveTaskFields(t.id, quickFields(t.tags, 100))      // mất sóng thì xếp hàng chờ, có sóng tự gửi
+            if (r.ok) n++
         }
         return n
     }
@@ -405,7 +406,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         }
         return ok
     }
-    const saveOnly = async () => { setBusy('luu'); setMsg(''); const ok = await saveReport(); setBusy(''); if (ok) setMsg('Đã lưu nhật ký hôm nay.') }
+    const saveOnly = async () => { setBusy('luu'); setMsg(''); const ok = await saveReport(); setBusy(''); if (ok) setMsg(queuedSave.current ? OFFLINE_MSG : 'Đã lưu nhật ký hôm nay.') }
     const photoCount = clientChosen.length + extra.length
     /** Bước 1 — Lưu & gửi Zalo: lưu, rồi mở bảng chia sẻ CHỈ CÓ CHỮ (chọn Zalo → chọn nhóm). */
     const sendClient = async () => {
@@ -479,6 +480,9 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const running = tasks.filter(t => computeRow(t, [], [], today).running).map(t => t.name).slice(0, 6)
 
     const diaryId = useRef<string | null>(null)
+    // Lần lưu gần nhất chỉ nằm trên máy (mất sóng) → các thông báo "Đã lưu" phía sau phải nói đúng như vậy.
+    const queuedSave = useRef(false)
+    const OFFLINE_MSG = 'Mất sóng — nhật ký đã lưu trên máy, có sóng sẽ tự gửi.'
     const saveDiary = async (over?: { work: string; tomorrow: string }): Promise<boolean> => {
         const w = over ? over.work : work, tmo = over ? over.tomorrow : tomorrow
         const names = [...new Set(quick.flatMap(q => splitWorkItems(q.work_item)))]
@@ -493,14 +497,11 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         }
         // Lưu lần 2 trong cùng lần mở (trước khi danh sách kịp tải lại) phải cập nhật đúng bản vừa tạo, không tạo bản thứ hai.
         const id = existing?.id || diaryId.current
-        let error: { message: string } | null = null
-        if (id) ({ error } = await supabase.from('daily_logs').update(payload).eq('id', id))
-        else {
-            const r = await supabase.from('daily_logs').insert(payload).select('id').single()
-            error = r.error
-            if (r.data?.id) diaryId.current = r.data.id as string
-        }
-        if (error) { setMsg('Không lưu được nhật ký: ' + error.message); return false }
+        const r = await saveDiaryRow(payload, id || null)
+        if (!r.ok) { setMsg('Không lưu được nhật ký: ' + r.error); return false }
+        if (r.id) diaryId.current = r.id
+        queuedSave.current = r.queued
+        if (r.queued) { setMsg(OFFLINE_MSG); return true }
         onSaved()
         return true
     }
@@ -508,7 +509,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const sendCompany = async (share: boolean) => {
         setBusy(share ? 'congty' : 'save'); setMsg('')
         const ok = await saveDiary()
-        if (!ok || !share) { setBusy(''); if (ok) setMsg('Đã lưu nhật ký hôm nay.'); return }
+        if (!ok || !share) { setBusy(''); if (ok) setMsg(queuedSave.current ? OFFLINE_MSG : 'Đã lưu nhật ký hôm nay.'); return }
         try {
             const blob = await buildDiaryPdf({
                 projectName, dateLabel: fmtDay(today), author: authorName,

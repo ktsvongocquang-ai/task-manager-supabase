@@ -1,3 +1,4 @@
+import { cacheClear } from '../pages/congtruong/siteCache'
 import { adminHeaders } from '../services/adminApi'
 import { create } from 'zustand'
 import { supabase } from '../services/supabase'
@@ -146,6 +147,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     signOut: async () => {
         try { localStorage.removeItem(PROFILE_CACHE) } catch { /* ignore */ }
+        void cacheClear()
         await supabase.auth.signOut()
         set({ user: null, profile: null, systemPermissions: null })
     },
