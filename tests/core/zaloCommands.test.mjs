@@ -13,6 +13,9 @@ test('lệnh Zalo: nhận từ ngắn, có/không dấu, kèm tên công trình;
   assert.deepEqual(parseCommand('?'), { cmd: 'help', q: '' });
   assert.equal(parseCommand('anh ơi mai em nghỉ nhé, có gì báo lại sau'), null);
   assert.equal(parseCommand('ok'), null);
+  assert.equal(parseCommand('tuần này MS trang còn vướng gì?'), null);
+  assert.equal(parseCommand('tuần này ms trang còn vướng gì'), null);
+  assert.equal(parseCommand('lỗi nào nặng nhất?'), null);
   assert.equal(parseCommand('abc@dqh.vn'), null);
 });
 

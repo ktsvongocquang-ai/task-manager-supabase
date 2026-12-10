@@ -201,7 +201,11 @@ export default async function handler(req, res) {
       if (parsed) return send(res, 200, { via: 'lenh', ...(await runCommand(parsed)) });
       if (!(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY)) return send(res, 200, { via: 'lenh', text: 'Phần hỏi tự do chưa bật (máy chủ chưa có khoá AI).\n\n' + HELP_TEXT });
       try { return send(res, 200, { via: 'ai', text: await chatAsPerson({ person, text }) }); }
-      catch (e) { return send(res, 200, { via: 'ai', text: 'Trợ lý AI đang lỗi: ' + String(e?.message || e).slice(0, 200) + '\n\nVẫn dùng được các lệnh ngắn:\n' + HELP_TEXT }); }
+      catch (e) {
+        const m = String(e?.message || e);
+        const why = /402|Payment Required|credits/i.test(m) ? 'tài khoản Google AI đã hết tiền nạp' : /429|quota/i.test(m) ? 'đã hết lượt gọi AI, thử lại sau' : m.slice(0, 160);
+        return send(res, 200, { via: 'ai', text: `Phần hỏi tự do chưa trả lời được: ${why}.\n\nVẫn dùng được các lệnh ngắn:\n${HELP_TEXT}` });
+      }
     }
 
     // Thử lệnh Zalo ngay trong app (không gửi tin): GET ?text=trễ → đúng nội dung bot sẽ trả lời.
