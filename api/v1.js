@@ -31,7 +31,7 @@ import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, run
 import { handleChatMessage, chatAsPerson } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
-import { verifySheet, syncFromSheet, sheetScript } from '../lib/core/sheetSync.js';
+import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
 import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
@@ -245,7 +245,17 @@ export default async function handler(req, res) {
       const projectId = verifySheet(query.t);
       if (limited('sheet:' + projectId)) return send(res, 429, { error: 'Đồng bộ quá dày, thử lại sau 1 phút' });
       const b = await readJson(req);
-      return send(res, 200, await syncFromSheet(projectId, b?.rows));
+      return send(res, 200, await syncFromSheet(projectId, b?.rows, b?.url));
+    }
+    // Link mở Google Sheet tiến độ: ai đăng nhập cũng xem được, chỉ Admin/Quản lý được đổi.
+    if (route === 'sheet/link') {
+      const user = await authenticateUser(req);
+      if (method === 'GET') return send(res, 200, await getSheetLink(String(query.project || '')));
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận GET/POST' });
+      const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý được đổi link Google Sheet' });
+      const b = await readJson(req);
+      return send(res, 200, await setSheetLink(String(b?.project || ''), b?.url));
     }
     // Người quản lý đăng nhập lấy đoạn Apps Script để dán vào Sheet.
     if (route === 'sheet/script') {

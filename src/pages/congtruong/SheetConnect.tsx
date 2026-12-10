@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Copy, Loader2, Sheet as SheetIcon, X } from 'lucide-react'
+import { Copy, ExternalLink, Loader2, Sheet as SheetIcon, X } from 'lucide-react'
+import { isSheetUrl } from './sheetLink'
 import { supabase } from '../../services/supabase'
 
 /**
  * KẾT NỐI GOOGLE SHEET TIẾN ĐỘ — Sheet là bản gốc (tên, ngày, % xong); app nhận về và ghi ngược số lỗi của từng hạng mục.
  * Người quản lý chép đoạn mã, dán vào Tiện ích mở rộng → Apps Script của Sheet, chạy 1 lần.
  */
-export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned }: { projectId: string; linked: number; /** hạng mục cũ không có trong Sheet và không có lỗi */ oldIds?: string[]; onCleaned?: () => void }) => {
+export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetUrl = '', onSaveLink }: { projectId: string; linked: number; /** link Sheet đang lưu */ sheetUrl?: string; onSaveLink?: (url: string) => Promise<void>; /** hạng mục cũ không có trong Sheet và không có lỗi */ oldIds?: string[]; onCleaned?: () => void }) => {
     const [sure, setSure] = useState(false)
     const clean = async () => {
         if (!sure) { setSure(true); return }
@@ -17,6 +18,15 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned }: { pr
         setMsg(`Đã xoá ${oldIds.length} hạng mục cũ.`); onCleaned?.()
     }
     const [open, setOpen] = useState(false)
+    const [link, setLink] = useState('')
+    const [linkMsg, setLinkMsg] = useState('')
+    const saveLink = async () => {
+        const v = link.trim()
+        if (v && !isSheetUrl(v)) { setLinkMsg('Link phải bắt đầu bằng https://docs.google.com/spreadsheets/d/…'); return }
+        setBusy(true); setLinkMsg('')
+        try { await onSaveLink?.(v); setLinkMsg(v ? 'Đã lưu. Nút "Mở Sheet" hiện cho cả đội.' : 'Đã gỡ link.'); setLink('') } catch (e) { setLinkMsg(e instanceof Error ? e.message : 'Không lưu được') }
+        setBusy(false)
+    }
     const [script, setScript] = useState('')
     const [busy, setBusy] = useState(false)
     const [msg, setMsg] = useState('')
@@ -42,6 +52,16 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned }: { pr
             {open && <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setOpen(false)}>
                 <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center"><div className="flex-1 text-base font-bold text-slate-900">Tiến độ theo Google Sheet</div><button onClick={() => setOpen(false)} aria-label="Đóng"><X className="w-5 h-5 text-slate-500" /></button></div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                        <div className="text-[13px] font-bold text-slate-900">Link mở Sheet (xem timeline / Gantt)</div>
+                        {sheetUrl && <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2"><ExternalLink className="w-4 h-4" />Mở Google Sheet</a>}
+                        <div className="flex gap-2">
+                            <input value={link} onChange={e => setLink(e.target.value)} inputMode="url" placeholder={sheetUrl ? 'Dán link khác để đổi' : 'Dán link Google Sheet vào đây'} className="flex-1 min-w-0 px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
+                            <button onClick={saveLink} disabled={busy || (!link.trim() && !sheetUrl)} className="px-4 rounded-xl bg-slate-900 text-white text-sm font-bold disabled:opacity-40">{link.trim() || !sheetUrl ? 'Lưu' : 'Gỡ'}</button>
+                        </div>
+                        {linkMsg && <p className="text-[12px] text-slate-700">{linkMsg}</p>}
+                        {!sheetUrl && <p className="text-[12px] text-slate-500">Mở Sheet đúng trang Gantt, chép địa chỉ trên trình duyệt rồi dán vào. Sau khi dán đoạn mã bên dưới, Sheet cũng tự báo link về app.</p>}
+                    </div>
                     <p className="text-sm text-slate-600">Sheet là bản gốc: sửa tên hạng mục, ngày, % xong trên Sheet. App tự nhận về và ghi lại vào Sheet số <b>lỗi mở · quá hạn · chờ kiểm</b> của từng hạng mục.</p>
                     <ol className="text-sm text-slate-700 list-decimal pl-5 space-y-1">
                         <li>Mở Sheet tiến độ của công trình này trên máy tính.</li>

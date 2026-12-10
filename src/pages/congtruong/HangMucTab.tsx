@@ -521,7 +521,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                     <div className="flex-1 min-w-0">
                         <div className="text-base font-bold text-slate-900 leading-snug">{task.name}</div>
                         <div className="text-[12px] text-slate-500 mt-0.5">
-                            {[task.category, task.subcontractor, task.start_date && task.end_date ? `Kế hoạch ${fmtD(task.start_date)} → ${fmtD(task.end_date)}` : null].filter(Boolean).join(' · ')}
+                            {[task.category, task.subcontractor].filter(Boolean).join(' · ')}
                         </div>
                         {row.flags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">
                             {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
@@ -544,6 +544,10 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                 </button>
                             })}
                         </div>
+                        {(task.start_date || task.end_date) && <div className="mt-3 grid grid-cols-2 gap-1.5">
+                            <div className="rounded-xl border border-slate-200 bg-white px-3 py-2"><div className="text-[11px] font-semibold text-slate-500">Bắt đầu</div><div className="text-sm font-bold text-slate-900 tabular-nums">{task.start_date ? fmtD(task.start_date) : '—'}</div></div>
+                            <div className={`rounded-xl border bg-white px-3 py-2 ${stage !== 'done' && task.end_date && task.end_date < today ? 'border-rose-300' : 'border-slate-200'}`}><div className="text-[11px] font-semibold text-slate-500">Hạn xong</div><div className={`text-sm font-bold tabular-nums ${stage !== 'done' && task.end_date && task.end_date < today ? 'text-rose-700' : 'text-slate-900'}`}>{task.end_date ? fmtD(task.end_date) : '—'}</div></div>
+                        </div>}
                         {row.open > 0 && stage !== 'done' && <p className="text-[12px] text-slate-500 mt-1.5">Còn {row.open} lỗi mở — đóng hết lỗi mới bấm được Xong.</p>}
                         {stage !== 'done' && (
                             <label className="mt-3 flex items-center gap-3 text-sm text-slate-700">
@@ -620,39 +624,6 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                             })}
                         </div>
                     </Section>
-
-                    {/* Công + chi phí: chỉ quản lý */}
-                    {canSeeMoney && <>
-                        <Section title={`Nhân công · ${totalCong} công`} icon={<Users className="w-4 h-4" />}>
-                            {logs.length === 0 ? <p className="text-sm text-slate-500">Chưa có nhật ký nào ghi hạng mục này. Khi viết nhật ký, chạm chọn đúng hạng mục để công tự cộng vào đây.</p> : (
-                                <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200">
-                                    {logs.slice(0, 14).map(l => <div key={l.id} className="flex justify-between px-3 py-2 text-sm tabular-nums">
-                                        <span className="text-slate-600">{fmtD(l.date)}</span>
-                                        <span className="text-slate-500">chính {l.main_workers || 0} · phụ {(l.sub_workers || 0) + (l.helper_workers || 0)}</span>
-                                        <b className="text-slate-900 w-10 text-right">{workersOf(l)}</b>
-                                    </div>)}
-                                    {logs.length > 14 && <div className="px-3 py-2 text-[12px] text-slate-400">+ {logs.length - 14} ngày trước</div>}
-                                </div>
-                            )}
-                        </Section>
-
-                        <Section title={`Chi phí · ${money(totalChi)}${row.khoan ? ` / khoán ${money(row.khoan)}` : ''}`} icon={<Receipt className="w-4 h-4" />}
-                            right={canWrite && <button onClick={() => setShowExpenseForm(v => !v)} className="text-sm font-semibold text-[#7A1216] flex items-center gap-1"><Plus className="w-4 h-4" />Ghi chi</button>}>
-                            {showExpenseForm && <ExpenseForm projectId={projectId} task={task} today={today}
-                                onCancel={() => setShowExpenseForm(false)}
-                                onSaved={async () => { setShowExpenseForm(false); await onExpenseAdded() }} />}
-                            {expenses.length === 0 && !showExpenseForm ? <p className="text-sm text-slate-500">Chưa có khoản chi nào.</p> : (
-                                <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200">
-                                    {expenses.map(e => <div key={e.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                                        <span className="text-slate-500 tabular-nums w-12 shrink-0">{fmtD(e.date).slice(0, 5)}</span>
-                                        <span className="flex-1 min-w-0 truncate text-slate-700">{stripTag(e.description, task.name)}{e.supplier_name ? ` · ${e.supplier_name}` : ''}</span>
-                                        {e.receipt_photos?.[0] && <a href={e.receipt_photos[0]} target="_blank" rel="noreferrer" className="text-[12px] text-[#7A1216] underline shrink-0">HĐ</a>}
-                                        <b className="tabular-nums text-slate-900 shrink-0">{money(Number(e.amount) || 0)}</b>
-                                    </div>)}
-                                </div>
-                            )}
-                        </Section>
-                    </>}
                 </div>
             </div>
         </div>

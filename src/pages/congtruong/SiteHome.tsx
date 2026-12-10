@@ -1,4 +1,5 @@
 import { ProjectSetup } from './ProjectSetup'
+import { useSheetLink } from './sheetLink'
 import { Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { lazyComp } from '../../utils/lazyComp'
@@ -123,6 +124,7 @@ export const SiteHome = () => {
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
     // Công trình đã nối Google Sheet: mọi tab chỉ dùng hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu) — chụp lỗi/ghi nhanh không gắn nhầm vào hạng mục mẫu cũ.
     const sheetLinked = tasks.filter(t => (t.tags || []).includes('sheet')).length
+    const sheetLink = useSheetLink(selectedProjectId || '')
     // Hạng mục thêm tay trong app (thẻ 'app') là hạng mục thật như của Sheet — không bị coi là mẫu cũ.
     const isPlan = (t: { tags?: string[] | null }) => (t.tags || []).includes('sheet') || (t.tags || []).includes('app')
     const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => isPlan(t) || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
@@ -634,9 +636,13 @@ export const SiteHome = () => {
 
                     {tab === 'progress' && lean && !ganttOpen && (
                         <div className="mt-3 space-y-2">
-                            {canManage && <div className="flex justify-end gap-2"><button type="button" onClick={() => setSetupOpen('task')} className="px-3 min-h-[40px] rounded-xl bg-slate-900 text-white text-[13px] font-bold flex items-center gap-1.5"><Plus size={15} />Hạng mục</button><SheetConnect projectId={selectedProjectId} linked={sheetLinked}
-                                oldIds={sheetLinked ? tasks.filter(t => !isPlan(t) && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
-                                onCleaned={() => loadProjectDetails(selectedProjectId)} /></div>}
+                            {(canManage || sheetLink.url) && <div className="flex flex-wrap justify-end gap-2">
+                                {sheetLink.url && <a href={sheetLink.url} target="_blank" rel="noopener noreferrer" className="px-3 min-h-[40px] rounded-xl bg-emerald-700 text-white text-[13px] font-bold flex items-center gap-1.5"><ExternalLink size={15} />Mở Sheet · Gantt</a>}
+                                {canManage && <button type="button" onClick={() => setSetupOpen('task')} className="px-3 min-h-[40px] rounded-xl bg-slate-900 text-white text-[13px] font-bold flex items-center gap-1.5"><Plus size={15} />Hạng mục</button>}
+                                {canManage && <SheetConnect projectId={selectedProjectId} linked={sheetLinked} sheetUrl={sheetLink.url} onSaveLink={sheetLink.save}
+                                    oldIds={sheetLinked ? tasks.filter(t => !isPlan(t) && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
+                                    onCleaned={() => loadProjectDetails(selectedProjectId)} />}
+                            </div>}
                             <HangMucTab
                                 projectId={selectedProjectId}
                                 projectName={selectedProject?.name}
