@@ -63,3 +63,10 @@ test('đi kiểm: ảnh xếp theo tầng theo thứ tự đi, trong tầng theo
   assert.equal(R.floorOfNote('[Lầu 2] [Xong] ốp'), 'Lầu 2');
   assert.equal(R.floorOfNote('[Xong] ốp'), '');
 });
+
+test('tin Zalo nhật ký: đúng khuôn giám sát đang dùng, có trạng thái và việc ngày mai', () => {
+  const t = R.zaloReport({ day: '2026-12-09', session: 'chieu', items: [{ text: 'Ốp lát sàn tầng trệt, len tường', st: 'Hoàn thành' }, { text: 'Thi công thang máy', st: '' }, { text: ' ', st: '' }], tomorrow: ['Tiếp tục ốp đá rối tầng trệt', ''] });
+  assert.equal(t, ['Dạ em xin phép cập nhật công việc triển khai trong buổi chiều 09/12/2026', '- Ốp lát sàn tầng trệt, len tường (Hoàn thành)', '- Thi công thang máy', '', 'Dự kiến công việc ngày mai 10/12/2026', '- Tiếp tục ốp đá rối tầng trệt'].join('\n'));
+  assert.deepEqual(R.itemsFromText('- Ốp lát (Hoàn thành)\n• Thang máy').map(x => [x.text, x.st]), [['Ốp lát', 'Hoàn thành'], ['Thang máy', '']]);
+  assert.deepEqual(R.itemsFromNotes([{ id: 'a', work_item: 'Ốp lát WC', notes: '[Lầu 2] [Xong] ốp xong WC master' }, { id: 'b', notes: '[Lầu 1]' }]).map(x => [x.text, x.st]), [['Ốp lát WC: ốp xong WC master', 'Hoàn thành']]);
+});

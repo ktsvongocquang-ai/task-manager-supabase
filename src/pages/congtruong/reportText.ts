@@ -86,6 +86,43 @@ export function clientText(p: { projectName: string; day: string; session: Sessi
     ].join('\n')
 }
 
+/** Trạng thái từng việc trong báo cáo Zalo — đúng cách giám sát DQH đang viết trong nhóm công trình. */
+export const WORK_STATUS = ['Hoàn thành', 'Đang hoàn thiện', 'Đang thi công'] as const
+export interface WorkItem { id: string; text: string; st: string }
+const addDay = (s: string, n: number) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+export const tomorrowOf = (day: string) => addDay(day, 1)
+export const workItemLine = (i: { text: string; st: string }) => `- ${i.text.trim()}${i.st ? ` (${i.st})` : ''}`
+/** Ghi nhanh trong buổi → dòng việc: "Hạng mục: câu nói", nhãn Xong/Đang làm thành trạng thái. */
+export function itemsFromNotes(notes: NoteRow[]): WorkItem[] {
+    const out: WorkItem[] = []
+    for (const n of notes) {
+        const { tags, text } = parseNoteText(n.notes)
+        if (!text.trim()) continue
+        const k = splitWorkItems(n.work_item).join(', ')
+        out.push({ id: n.id, text: (k ? k + ': ' : '') + text.trim(), st: tags.includes('Xong') ? 'Hoàn thành' : tags.includes('Đang làm') ? 'Đang thi công' : '' })
+    }
+    return out
+}
+/** "- việc (Hoàn thành)" / "• việc" đã lưu → dòng việc (mở lại báo cáo trong ngày vẫn còn nguyên). */
+export function itemsFromText(t: string | null | undefined): WorkItem[] {
+    return String(t || '').split('\n').map(x => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean).map((x, k) => {
+        const m = x.match(/^(.*)\s\((Hoàn thành|Đang hoàn thiện|Đang thi công)\)$/)
+        return { id: 't' + k, text: m ? m[1].trim() : x, st: m ? m[2] : '' }
+    })
+}
+/**
+ * Tin báo cáo gửi nhóm Zalo công trình — khuôn giám sát DQH đang dùng:
+ * "Dạ em xin phép cập nhật công việc triển khai trong buổi chiều 09/12/2026" + các dòng việc (trạng thái) + "Dự kiến công việc ngày mai".
+ */
+export function zaloReport(p: { day: string; session: Session; items: { text: string; st: string }[]; tomorrow: string[] }) {
+    const items = p.items.filter(i => i.text.trim()), tm = p.tomorrow.map(x => x.trim()).filter(Boolean)
+    return [
+        `Dạ em xin phép cập nhật công việc triển khai ${p.session === 'ca_ngay' ? 'trong ngày' : 'trong ' + SESSION_LABEL[p.session]} ${fmtDay(p.day)}`,
+        ...(items.length ? items.map(workItemLine) : ['- (chưa có nội dung)']),
+        ...(tm.length ? ['', `Dự kiến công việc ngày mai ${fmtDay(tomorrowOf(p.day))}`, ...tm.map(x => '- ' + x)] : []),
+    ].join('\n')
+}
+
 const issueLine = (r: IssueRowLike) => `• ${defectCode(r.issue.id)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
 
 export const newToday = (rows: IssueRowLike[], day = todayLocal()) => rows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === day)
