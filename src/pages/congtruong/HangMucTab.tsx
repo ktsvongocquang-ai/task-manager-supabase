@@ -13,7 +13,7 @@ import { uploadIssuePhoto } from './loiUpload'
 import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
-import { clientDue, clientSent, SESSION_LABEL } from './reportText'
+import { clientDue, clientSent, parseNoteText, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { VoiceButton } from './VoiceInput'
 import { PhotoViewer } from './PhotoViewer'
@@ -141,6 +141,23 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const diaryToday = dayLogs.some(l => l.date?.slice(0, 10) === today && (!l.entry_mode || l.entry_mode === 'full'))
     const quickToday = dayLogs.filter(l => l.date?.slice(0, 10) === today && (l.entry_mode === 'photo' || l.entry_mode === 'note')).length
     const running = items.filter(x => x.row.running).slice(0, 5)
+    /** Hôm nay đã ghi: ghi nhanh + lỗi mới, mới nhất lên đầu — lưu xong là thấy ngay, bấm vào để sửa. */
+    const todayFeed = useMemo(() => {
+        const hm = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+        const notes = dayLogs.filter(l => l.date?.slice(0, 10) === today && (l.entry_mode === 'photo' || l.entry_mode === 'note')).map(l => {
+            const { tags, text } = parseNoteText(l.notes)
+            return { key: 'n' + String((l as { id?: string }).id || l.created_at), at: l.created_at || '', time: hm(l.created_at), issue: false, taskId: '', thumb: (l.photo_urls || [])[0] || '', n: (l.photo_urls || []).length,
+                text: text || tags.join(' · ') || 'Ảnh chưa có lời', sub: [l.work_item, text ? tags.join(' · ') : ''].filter(Boolean).join(' · ') }
+        })
+        const issues = issueRows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === today).map(r => {
+            const ph = beforePhotos(r.issue)
+            return { key: 'i' + r.issue.id, at: r.issue.createdAt || '', time: hm(r.issue.createdAt), issue: true, taskId: r.task.id, thumb: ph[0] || '', n: ph.length,
+                text: r.issue.title || 'Lỗi chưa mô tả', sub: [defectCode(r.issue.id), r.team, locationOf(r.issue)].filter(Boolean).join(' · ') }
+        })
+        return [...notes, ...issues].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    }, [dayLogs, issueRows, today])
+    const [feedAll, setFeedAll] = useState(false)
+    const hello = (authorName || '').trim().split(/\s+/).pop() || ''
 
     // Tránh nháy chữ "chưa có hạng mục" trong lúc đang tải: chờ tối đa 4 giây rồi mới kết luận là trống.
     const [settled, setSettled] = useState(false)
@@ -170,6 +187,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {/* ── HÔM NAY ── */}
             {mode !== 'progress' && <>
             {/* 2 nút: CHỤP (ghi nhanh + lỗi chung 1 luồng — ảnh nào là lỗi thì gạt "Lỗi" ở màn xem lại) và BÁO CÁO */}
+            <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — bấm Chụp để bắt đầu.'}</p>
             {canWrite && <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => setQuickOpen(true)} className="col-span-2 py-5 rounded-2xl bg-slate-900 text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
                     <Camera className="w-7 h-7" />Chụp
@@ -189,6 +207,25 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
             </div>}
+            {todayFeed.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                    <div className="px-3.5 pt-3 pb-1.5 text-[12px] font-bold tracking-wide text-slate-500">HÔM NAY ĐÃ GHI</div>
+                    {(feedAll ? todayFeed : todayFeed.slice(0, 5)).map(x => (
+                        <button key={x.key} type="button" onClick={() => (x.issue ? setOpenId(x.taskId) : onOpenDiary?.())} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-t border-slate-100 active:bg-slate-50">
+                            <div className="flex-1 min-w-0">
+                                <div className="text-sm font-semibold text-slate-900 truncate">{x.text}</div>
+                                <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500">
+                                    <span className={`px-1.5 py-0.5 rounded font-bold text-[11px] ${x.issue ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{x.issue ? 'Lỗi' : 'Ghi nhanh'}</span>
+                                    <span className="tabular-nums">{x.time}</span>
+                                    {x.sub && <span className="truncate">{x.sub}</span>}
+                                </div>
+                            </div>
+                            {x.thumb ? <div className="relative shrink-0"><ThumbImg src={x.thumb} className="w-14 h-14 rounded-lg object-cover bg-slate-100" />{x.n > 1 && <span className="absolute -top-1 -right-1 px-1.5 rounded-full bg-slate-900 text-white text-[10px] font-bold">{x.n}</span>}</div> : null}
+                        </button>
+                    ))}
+                    {todayFeed.length > 5 && <button type="button" onClick={() => setFeedAll(v => !v)} className="w-full py-2.5 text-[13px] font-semibold text-slate-600 border-t border-slate-100">{feedAll ? 'Thu gọn' : `Xem cả ${todayFeed.length}`}</button>}
+                </div>
+            )}
             {(overdue > 0 || waiting > 0) && <div className="grid grid-cols-2 gap-2">
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />

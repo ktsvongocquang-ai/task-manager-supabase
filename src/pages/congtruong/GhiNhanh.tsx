@@ -13,6 +13,7 @@ import { canUseInAppCamera, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 import { pendingNotes, saveQuickNote } from './noteStore'
 import {
+    RATING, RATING_KEYS, WEATHER, defaultRatings, defaultWeather, ratingLine, weatherLine,
     INTERNAL_TAGS, NOTE_TAGS, SESSION_LABEL, clientText, companySections, companyShortText, inSession, isInternal, newToday, parseNoteText,
     safeFileName, sessionNow, teamsWithOpen, waitingCheck, workLines, markClientSent, floorOfNote, photosByFloor, type Session,
 } from './reportText'
@@ -26,7 +27,7 @@ import { buildDiaryPdf } from './diaryPdf'
  * App chỉ ráp lại đúng những gì người dùng đã chụp/nói — không tự viết thêm.
  */
 
-export type DayLog = LogLike & { entry_mode?: string | null; notes?: string | null; photo_urls?: string[] | null; created_at?: string | null; today_summary?: string | null; tomorrow_plan?: string | null }
+export type DayLog = LogLike & { entry_mode?: string | null; notes?: string | null; photo_urls?: string[] | null; created_at?: string | null; today_summary?: string | null; tomorrow_plan?: string | null; weather_periods?: Record<string, string> | null; quality_ratings?: Record<string, string> | null }
 
 const MAX_PHOTOS = 20
 /** Máy này không mở được camera trong app (đã thử 1 lần) → các lần sau dùng camera của máy. */
@@ -346,6 +347,10 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const [tomorrow, setTomorrow] = useState(existing?.tomorrow_plan || '')
     const [main, setMain] = useState(String(existing?.main_workers ?? lastFull?.main_workers ?? ''))
     const [sub, setSub] = useState(String(existing?.sub_workers ?? lastFull?.sub_workers ?? ''))
+    // Thời tiết + tình hình: sẵn Nắng / Tốt, chỉ chạm khi khác
+    const [weather, setWeather] = useState(() => defaultWeather(existing?.weather_periods))
+    const [ratings, setRatings] = useState(() => defaultRatings(existing?.quality_ratings))
+    const [wxOpen, setWxOpen] = useState(false)
     // Ảnh vào PDF công ty: xếp theo tầng như lúc đi kiểm (tầng trệt → lầu 1 → …), trong tầng theo giờ chụp.
     const companyPhotos = useMemo(() => photosByFloor(quick.flatMap(q => (q.photo_urls || []).map(url => {
         const { tags, text } = parseNoteText(q.notes)
@@ -364,6 +369,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
             work_item: names.join('; ') || null, today_summary: work.trim() || null, tomorrow_plan: tomorrow.trim() || null,
             notes: [events.trim() ? `Sự kiện:\n${events.trim()}` : '', newIssues.length ? `Lỗi mới: ${newIssues.map(r => defectCode(r.issue.id)).join(', ')}` : ''].filter(Boolean).join('\n') || null,
             main_workers: main ? Number(main) : null, sub_workers: sub ? Number(sub) : null,
+            weather_periods: weather, quality_ratings: ratings,
             photo_urls: companyChosen.slice(0, 6).map(p => p.url), is_issue: newIssues.length > 0,
             status: 'pending', engineer_id: engineerId || null,
         }
@@ -382,12 +388,12 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         try {
             const blob = await buildDiaryPdf({
                 projectName, dateLabel: fmtDay(today), author: authorName,
-                sections: companySections({ work, events, workersMain: main, workersSub: sub, newIssues, waiting, tomorrow }),
+                sections: companySections({ work, events, workersMain: main, workersSub: sub, newIssues, waiting, tomorrow, weather, ratings }),
                 // Ảnh lỗi không vào nhật ký — lỗi có PDF riêng (Chụp lỗi → Xuất PDF). Nhật ký chỉ liệt kê mã lỗi.
                 photos: companyChosen,
             })
             const file = new File([blob], `Nhat ky ${safeFileName(projectName)} ${today}.pdf`, { type: 'application/pdf' })
-            const text = companyShortText({ projectName, day: today, author: authorName, notes: quick.length, newIssues: newIssues.length, waiting: waiting.length, photos: companyChosen.length })
+            const text = companyShortText({ projectName, day: today, author: authorName, notes: quick.length, newIssues: newIssues.length, waiting: waiting.length, photos: companyChosen.length, workersMain: main, workersSub: sub, weather, ratings, work })
             const r = await shareFiles([file], text)
             if (r === 'fallback') setMsg('Đã lưu nhật ký và tải PDF về máy. Chữ đã copy sẵn.')
             else if (r === 'shared') setMsg('Đã lưu và gửi nhật ký.')
@@ -458,6 +464,26 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     <label className="text-[12px] font-semibold text-slate-500">Thợ phụ
                         <input inputMode="numeric" value={sub} onChange={e => setSub(e.target.value.replace(/\D/g, ''))} className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900 font-normal" />
                     </label>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200">
+                    <button type="button" onClick={() => setWxOpen(v => !v)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left">
+                        <span className="flex-1 min-w-0 text-[13px] text-slate-800"><b>Thời tiết:</b> {weatherLine(weather)}<br /><b>Tình hình:</b> {ratingLine(ratings)}</span>
+                        <span className="shrink-0 text-[13px] font-semibold text-slate-600">{wxOpen ? 'Xong' : 'Sửa'}</span>
+                    </button>
+                    {wxOpen && <div className="px-3 pb-3 space-y-2 border-t border-slate-100 pt-2.5">
+                        {(['sang', 'chieu'] as const).map(k => (
+                            <div key={k} className="flex items-center gap-1.5">
+                                <span className="w-20 shrink-0 text-[12px] font-semibold text-slate-500">{k === 'sang' ? 'Sáng' : 'Chiều'}</span>
+                                {WEATHER.map(w => <button key={w} type="button" onClick={() => setWeather(x => ({ ...x, [k]: w }))} className={`flex-1 px-3 min-h-[40px] rounded-lg text-sm border ${weather[k] === w ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{w}</button>)}
+                            </div>
+                        ))}
+                        {RATING_KEYS.map(([k, label]) => (
+                            <div key={k} className="flex items-center gap-1.5">
+                                <span className="w-20 shrink-0 text-[12px] font-semibold text-slate-500">{label}</span>
+                                {RATING.map(r => <button key={r} type="button" onClick={() => setRatings(x => ({ ...x, [k]: r }))} className={`flex-1 px-3 min-h-[40px] rounded-lg text-sm border ${ratings[k] === r ? (r === 'Tốt' ? 'bg-emerald-700 text-white border-emerald-700 font-semibold' : r === 'Kém' ? 'bg-rose-700 text-white border-rose-700 font-semibold' : 'bg-amber-600 text-white border-amber-600 font-semibold') : 'bg-white text-slate-700 border-slate-200'}`}>{r}</button>)}
+                            </div>
+                        ))}
+                    </div>}
                 </div>
                 <div>
                     <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Việc đã làm</p><VoiceButton onText={s => setWork(t => appendSpoken(t, s))} /></div>

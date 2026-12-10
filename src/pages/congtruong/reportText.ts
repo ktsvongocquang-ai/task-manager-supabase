@@ -55,15 +55,34 @@ export function workLines(notes: NoteRow[], opts: { showTags: boolean }): string
     return [...groups].map(([k, arr]) => `• ${k ? k + ': ' : ''}${arr.join('; ')}`).join('\n')
 }
 
-/** 1. Báo cáo khách: lịch sự, chỉ việc đã làm. Ghi nhanh nhãn nội bộ bị loại từ trước khi gọi. */
+const THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']
+const fullDay = (s: string) => `${THU[new Date(s + 'T00:00:00').getDay()]}, ${fmtDay(s)}`
+const RULE = '━━━━━━━━━━━━'
+
+/** Thời tiết + tình hình: mặc định Nắng / Tốt, giám sát chỉ chạm khi khác. */
+export const WEATHER = ['Nắng', 'Mưa', 'Râm'] as const
+export const RATING = ['Tốt', 'Trung bình', 'Kém'] as const
+export const RATING_KEYS = [['an_toan', 'An toàn'], ['chat_luong', 'Chất lượng'], ['tien_do', 'Tiến độ'], ['ve_sinh', 'Vệ sinh']] as const
+export type Weather = { sang: string; chieu: string }
+export type Ratings = Record<string, string>
+export const defaultWeather = (w?: Record<string, string> | null): Weather => ({ sang: w?.sang || 'Nắng', chieu: w?.chieu || 'Nắng' })
+export const defaultRatings = (r?: Record<string, string> | null): Ratings => Object.fromEntries(RATING_KEYS.map(([k]) => [k, r?.[k] || 'Tốt']))
+export const weatherLine = (w: Weather) => `sáng ${w.sang} | chiều ${w.chieu}`
+/** Cả 4 mục Tốt → "Tốt"; có mục khác → nêu đủ để người đọc thấy ngay mục có vấn đề. */
+export const ratingLine = (r: Ratings) => RATING_KEYS.every(([k]) => (r[k] || 'Tốt') === 'Tốt') ? 'Tốt (an toàn, chất lượng, tiến độ, vệ sinh)' : RATING_KEYS.map(([k, l]) => `${l}: ${r[k] || 'Tốt'}`).join(' | ')
+
+/** 1. Báo cáo khách: có khuôn, lịch sự, chỉ việc đã làm. Ghi nhanh nhãn nội bộ bị loại từ trước khi gọi. */
 export function clientText(p: { projectName: string; day: string; session: Session; body: string; author?: string }) {
     return [
-        `🏠 ${p.projectName} — cập nhật ${SESSION_LABEL[p.session]} ${fmtDay(p.day)}`,
-        '',
+        '🏠 BÁO CÁO THI CÔNG',
+        RULE,
+        p.projectName,
+        `${fullDay(p.day)} · cập nhật ${SESSION_LABEL[p.session]}`,
+        RULE,
         'DQH xin gửi anh/chị công việc đã thực hiện:',
         p.body.trim() || '• (chưa có nội dung)',
-        '',
-        p.author ? `Anh/chị cần trao đổi thêm, nhắn trực tiếp giám sát ${p.author}.` : 'Anh/chị cần trao đổi thêm, nhắn trực tiếp giám sát công trình.',
+        RULE,
+        p.author ? `👤 Giám sát: ${p.author}. Anh/chị cần trao đổi thêm, nhắn trực tiếp giám sát.` : 'Anh/chị cần trao đổi thêm, nhắn trực tiếp giám sát công trình.',
     ].join('\n')
 }
 
@@ -73,8 +92,9 @@ export const newToday = (rows: IssueRowLike[], day = todayLocal()) => rows.filte
 export const waitingCheck = (rows: IssueRowLike[]) => rows.filter(r => r.issue.status === 'FIXING')
 
 /** 2. Nhật ký công ty: các mục của PDF. */
-export function companySections(p: { work: string; events: string; workersMain?: string; workersSub?: string; newIssues: IssueRowLike[]; waiting: IssueRowLike[]; tomorrow: string }) {
+export function companySections(p: { work: string; events: string; workersMain?: string; workersSub?: string; newIssues: IssueRowLike[]; waiting: IssueRowLike[]; tomorrow: string; weather?: Weather; ratings?: Ratings }) {
     return [
+        { title: 'Thời tiết · tình hình', body: p.weather && p.ratings ? `Thời tiết: ${weatherLine(p.weather)}\nTình hình: ${ratingLine(p.ratings)}` : '' },
         { title: 'Nhân công', body: (p.workersMain || p.workersSub) ? `Thợ chính ${p.workersMain || 0} · thợ phụ ${p.workersSub || 0}` : '' },
         { title: 'Việc đã làm', body: p.work },
         { title: 'Sự kiện: vật tư, an toàn, vệ sinh', body: p.events },
@@ -84,13 +104,24 @@ export function companySections(p: { work: string; events: string; workersMain?:
     ].filter(s => s.body.trim())
 }
 
-/** Tin nhắn ngắn đi kèm PDF nhật ký trong nhóm nội bộ. */
-export function companyShortText(p: { projectName: string; day: string; author?: string; notes: number; newIssues: number; waiting: number; photos: number }) {
+/** Tin nhắn có khuôn đi kèm PDF nhật ký trong nhóm nội bộ. */
+export function companyShortText(p: { projectName: string; day: string; author?: string; notes: number; newIssues: number; waiting: number; photos: number; workersMain?: string; workersSub?: string; weather?: Weather; ratings?: Ratings; work?: string }) {
+    const work = (p.work || '').trim().split('\n').filter(Boolean)
     return [
-        `📋 Nhật ký ${p.projectName} ${fmtDay(p.day)}${p.author ? ' — ' + p.author : ''}`,
-        `${p.notes} ghi nhận · ${p.newIssues} lỗi mới · ${p.waiting} chờ kiểm · ${p.photos} ảnh`,
-        'Chi tiết trong file PDF đính kèm.',
-    ].join('\n')
+        '🏗️ BÁO CÁO THI CÔNG',
+        RULE,
+        p.projectName,
+        fullDay(p.day),
+        RULE,
+        p.author ? `👤 Người ghi: ${p.author}` : '',
+        (p.workersMain || p.workersSub) ? `👷 Nhân công: thợ chính ${p.workersMain || 0} · thợ phụ ${p.workersSub || 0}` : '',
+        p.weather ? `🌤 Thời tiết: ${weatherLine(p.weather)}` : '',
+        p.ratings ? `📌 Tình hình: ${ratingLine(p.ratings)}` : '',
+        work.length ? `📝 Việc đã làm:\n${work.slice(0, 6).join('\n')}${work.length > 6 ? `\n… (còn ${work.length - 6} dòng trong PDF)` : ''}` : '',
+        (p.newIssues || p.waiting) ? `⚠️ ${p.newIssues} lỗi mới · ${p.waiting} chờ kiểm` : '',
+        RULE,
+        `📎 ${p.notes} ghi nhận · ${p.photos} ảnh — chi tiết trong file PDF đính kèm.`,
+    ].filter(Boolean).join('\n')
 }
 
 /** 3. Đội trong ngày: đội có lỗi đang mở, đội có lỗi mới hôm nay lên đầu. */
