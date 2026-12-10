@@ -123,7 +123,7 @@ export const SiteHome = () => {
         ? (assignedProjectIds ? (assignedProjectIds.length ? projects.filter(p => assignedProjectIds.includes(p.id)) : (external ? [] : projects)) : [])
         : projects, [isRestrictedRole, assignedProjectIds, projects, external])
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
-    // Công trình đã nối Google Sheet: tab Tiến độ chỉ hiện hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu).
+    // Công trình đã nối Google Sheet: mọi tab chỉ dùng hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu) — chụp lỗi/ghi nhanh không gắn nhầm vào hạng mục mẫu cũ.
     const sheetLinked = tasks.filter(t => (t.tags || []).includes('sheet')).length
     const progressTasks = sheetLinked ? tasks.filter(t => (t.tags || []).includes('sheet') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks
 
@@ -612,7 +612,7 @@ export const SiteHome = () => {
                                 projectId={selectedProjectId}
                                 projectName={selectedProject?.name}
                                 authorName={profile?.full_name}
-                                tasks={tasks}
+                                tasks={progressTasks}
                                 canWrite={!!profile}
                                 canSeeMoney={canManage}
                                 onRefreshTask={refreshTask}
@@ -640,7 +640,7 @@ export const SiteHome = () => {
                     )}
                     {tab === 'diary' && lean && (
                         <div className="mt-3">
-                            <NhatKyList projectId={selectedProjectId || undefined} projectName={selectedProject?.name || ''} author={profile?.full_name} logs={logs} tasks={tasks} canWrite={!!profile}
+                            <NhatKyList projectId={selectedProjectId || undefined} projectName={selectedProject?.name || ''} author={profile?.full_name} logs={logs} tasks={progressTasks} canWrite={!!profile}
                                 onChanged={() => { if (selectedProjectId) loadProjectDetails(selectedProjectId) }} onRefreshTask={refreshTask} />
                         </div>
                     )}
