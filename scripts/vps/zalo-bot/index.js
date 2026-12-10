@@ -73,13 +73,49 @@ async function login() {
   log('Đăng nhập bằng QR xong.'); listen();
 }
 
+/** Kích thước ảnh JPEG/PNG đọc từ phần đầu tệp (Zalo cần rộng × cao khi gửi ảnh). */
+function imageSize(b) {
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) { i += 2; continue; }
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return { width: 1280, height: 960 };
+}
+/** Tải các tệp đính kèm (ảnh, PDF) về bộ nhớ: tối đa 6 tệp, mỗi tệp ≤ 20 MB. */
+async function loadFiles(files) {
+  const out = [];
+  for (const f of (Array.isArray(files) ? files : []).slice(0, 6)) {
+    const url = typeof f === 'string' ? f : f && f.url;
+    if (!/^https:\/\//.test(url || '')) throw new Error('Tệp đính kèm phải là link https');
+    const r = await fetch(url, { signal: AbortSignal.timeout(45000) });
+    if (!r.ok) throw new Error('Không tải được tệp đính kèm (' + r.status + ')');
+    const data = Buffer.from(await r.arrayBuffer());
+    if (data.length > 20 * 1024 * 1024) throw new Error('Tệp đính kèm quá 20 MB');
+    const type = (r.headers.get('content-type') || '').split(';')[0];
+    const ext = type === 'application/pdf' ? 'pdf' : type === 'image/png' ? 'png' : /^image\//.test(type) ? 'jpg' : (new URL(url).pathname.split('.').pop() || 'bin').toLowerCase().slice(0, 5);
+    let name = String((typeof f === 'object' && f.name) || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'tep')).replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80);
+    if (!name.toLowerCase().endsWith('.' + ext)) name = name.replace(/\.[a-z0-9]{1,5}$/i, '') + '.' + ext;
+    const metadata = { totalSize: data.length };
+    if (ext === 'jpg' || ext === 'png' || ext === 'jpeg') Object.assign(metadata, imageSize(data));
+    out.push({ data, filename: name, metadata });
+  }
+  return out;
+}
+
 /** Gửi các tin đang chờ. Tin chờ quá 10 phút coi như hỏng (không gửi báo cáo cũ sau khi bot nằm lâu). */
 let busy = false;
 async function pump() {
   if (busy || !api || !state.logged_in) return;
   busy = true;
   try {
-    const { data: rows, error } = await db.from('zalo_outbox').select('id, phone, message, created_at').eq('status', 'pending').order('id').limit(10);
+    const { data: rows, error } = await db.from('zalo_outbox').select('*').eq('status', 'pending').order('id').limit(10);
     if (error) throw new Error(error.message);
     for (const r of rows || []) {
       const done = (status, err) => db.from('zalo_outbox').update({ status, error: err || null, sent_at: new Date().toISOString() }).eq('id', r.id);
@@ -87,7 +123,11 @@ async function pump() {
       try {
         const u = await api.findUser(r.phone);
         if (!u || !u.uid) { await done('error', 'Không tìm thấy số này trên Zalo'); continue; }
-        await api.sendMessage({ msg: String(r.message).slice(0, 2000) }, u.uid, ThreadType.User);
+        const attachments = await loadFiles(r.files);
+        const msg = String(r.message || '').slice(0, 2000);
+        // Chữ đi trước, tệp đi sau: Zalo hiện chú thích kèm ảnh không ổn định, gửi tách ra thì người nhận luôn đọc được chữ.
+        if (msg.trim()) await api.sendMessage({ msg }, u.uid, ThreadType.User);
+        if (attachments.length) await api.sendMessage({ msg: '', attachments }, u.uid, ThreadType.User);
         await done('sent'); log('Đã gửi tin #' + r.id);
       } catch (e) { await done('error', String(e.message || e).slice(0, 300)); log('[gửi #' + r.id + ']', e.message); }
       await new Promise(ok => setTimeout(ok, 1200));     // giãn nhịp, tránh bị Zalo coi là spam

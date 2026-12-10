@@ -10,6 +10,8 @@ create table if not exists public.zalo_bot_state (
   id int primary key default 1, status text, qr text, logged_in boolean not null default false,
   account text, updated_at timestamptz not null default now()
 );
+-- Tệp đính kèm: mảng [{"url":"https://…","name":"…"}] (ảnh JPG/PNG hoặc PDF).
+alter table public.zalo_outbox add column if not exists files jsonb;
 alter table public.zalo_outbox enable row level security;
 alter table public.zalo_bot_state enable row level security;
 grant all on public.zalo_outbox, public.zalo_bot_state to service_role;
