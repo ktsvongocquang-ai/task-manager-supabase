@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
+import { Camera, Download, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
@@ -15,6 +15,7 @@ import { ThumbImg } from './Thumb'
 import { InAppCamera } from './InAppCamera'
 import { canUseInAppCamera, groupIndex, type Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
+import { saveImagesToDevice, stampImage } from './stampPhoto'
 
 const DEFECT_PHRASES = ['Bộp', 'Nứt', 'Lệch tim', 'Không phẳng', 'Hở ron', 'Sai kích thước', 'Trầy xước', 'Thấm', 'Bẩn – chưa vệ sinh', 'Thiếu chi tiết']
 
@@ -122,6 +123,38 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const batch0 = useRef(0)
     const [moreOpen, setMoreOpen] = useState(false)
     const teamBox = useRef<HTMLDivElement>(null)
+    // Lưu ảnh có chèn chữ về máy sau khi lưu lỗi (bật sẵn; tắt thì nhớ cho lần sau)
+    const [toPhone, setToPhone] = useState(() => { try { return localStorage.getItem('dqh.loi.toPhone') !== '0' } catch { return true } })
+    const flipToPhone = () => setToPhone(v => { try { localStorage.setItem('dqh.loi.toPhone', v ? '0' : '1') } catch { /* bỏ qua */ } return !v })
+    const [phoneBusy, setPhoneBusy] = useState(false)
+    const stamped = useRef<Set<string>>(new Set())
+    /** Ảnh của các lỗi trong đợt → chèn mã, mô tả, vị trí, đội, hạn, công trình, giờ → đưa về máy. */
+    const savePhotosToPhone = async (list: BatchItem[], auto: boolean) => {
+        const todo = auto ? list.filter(b => !stamped.current.has(b.issue.id)) : list
+        if (!todo.length) return
+        setPhoneBusy(true)
+        try {
+            const files: File[] = []
+            for (const b of todo) {
+                const i = b.issue, code = defectCode(i.id)
+                const at = new Date(i.createdAt || Date.now())
+                const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [
+                    [locationOf(i), i.team ? 'Đội: ' + i.team : '', i.dueDate ? `Hạn ${i.dueDate.slice(8, 10)}/${i.dueDate.slice(5, 7)}` : ''].filter(Boolean).join(' · '),
+                    [projectName, b.taskName, when].filter(Boolean).join(' · '),
+                ] }
+                for (let k = 0; k < b.urls.length; k++) {
+                    const raw = await fetch(b.urls[k]).then(r => r.blob())
+                    const out = await stampImage(raw, text)
+                    files.push(new File([out], `Loi ${code}${b.urls.length > 1 ? '-' + (k + 1) : ''} ${safeName(projectName)}.jpg`, { type: 'image/jpeg' }))
+                }
+            }
+            const r = await saveImagesToDevice(files)
+            if (r === 'shared' || r === 'downloaded') { todo.forEach(b => stamped.current.add(b.issue.id)); setNote(r === 'downloaded' ? `Đã tải ${files.length} ảnh có chữ về máy.` : `Đã mở lưu ${files.length} ảnh có chữ — chọn "Lưu hình ảnh".`) }
+            else if (r === 'blocked') setNote('Bấm nút "Lưu ảnh có chữ về máy" để lưu.')
+        } catch (e) { setErr(e instanceof Error ? e.message : 'Không tạo được ảnh có chữ.') }
+        finally { setPhoneBusy(false) }
+    }
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
     const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
     useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
@@ -211,13 +244,13 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         setBatch(nextBatch)
         writeLast(projectId, { floor, area, team })
         onSaved(task.id, status)
-        // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt.
-        if (!keepGoing && nextBatch.length < 2) { nextBatch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose(); return }
+        // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt. Bật "lưu ảnh về máy" thì cũng ở lại để lưu ảnh.
+        if (!keepGoing && nextBatch.length < 2 && !toPhone) { nextBatch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose(); return }
         // Lưu & chụp tiếp: giữ tầng, khu vực, đội, hạng mục — chỉ xoá ảnh và mô tả (ảnh giữ lại cho PDF đợt này)
         setTitle(''); setCause(''); setSavedCount(n => n + groups.length)
         setNote(keepGoing ? (status === 'queued' ? 'Đã lưu trên máy — mất sóng, sẽ tự gửi khi có sóng.' : `Đã lưu ${groups.length > 1 ? groups.length + ' lỗi' : ''}. Chụp lỗi tiếp theo.`) : `Đã lưu ${nextBatch.length} lỗi. Bấm "Xuất PDF" để gửi 1 file cho cả đợt.`)
         if (keepGoing) setTimeout(openCam, 50)
-        else { setNote(''); setDoneView(true) }
+        else { setNote(''); setDoneView(true); if (toPhone) void savePhotosToPhone(nextBatch, true) }
     }
 
     const close = () => { photos.forEach(p => URL.revokeObjectURL(p.url)); batch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose() }
@@ -256,6 +289,9 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 {note && <p className="text-sm text-emerald-700">{note}</p>}
                 <button onClick={exportBatch} disabled={pdfBusy} className="w-full py-4 rounded-xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 disabled:opacity-50">
                     {pdfBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}Gửi PDF {batch.length} lỗi cho đội
+                </button>
+                <button onClick={() => savePhotosToPhone(batch, false)} disabled={phoneBusy} className="w-full py-3.5 rounded-xl border-2 border-slate-900 bg-white text-slate-900 text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    {phoneBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}Lưu ảnh có chữ về máy
                 </button>
                 <div className="flex gap-2">
                     <button onClick={() => { setDoneView(false); setNote(''); openCam() }} className="flex-1 py-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800">Chụp tiếp</button>
@@ -393,6 +429,10 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     {batch.length > 0 && <button onClick={exportBatch} disabled={pdfBusy || saving} className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
                         {pdfBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}Xuất 1 PDF cho {batch.length} lỗi vừa chụp
                     </button>}
+                    <button type="button" role="switch" aria-checked={toPhone} onClick={flipToPhone} className="w-full flex items-center gap-2.5 px-1 py-1 text-left">
+                        <span className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition-colors ${toPhone ? 'bg-emerald-600' : 'bg-slate-300'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${toPhone ? 'translate-x-5' : ''}`} /></span>
+                        <span className="text-[13px] text-slate-700">Lưu xong tự lưu <b>ảnh có chèn chữ</b> về máy</span>
+                    </button>
                     <div className="flex gap-2">
                     <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-[#7A1216] text-[#7A1216] text-sm font-bold disabled:opacity-40">
                         Lưu & chụp tiếp
@@ -407,6 +447,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         </>
     )
 }
+
+const safeName = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim()
 
 interface ListProps {
     projectId?: string
