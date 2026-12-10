@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Plus, Receipt, Send, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
-import {
+import { quickFields,
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
     type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, defectCode, distinctValues,
@@ -147,6 +147,17 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     useEffect(() => { const t = setTimeout(() => setSettled(true), 4000); return () => clearTimeout(t) }, [projectId])
     const openLoi = (f?: IssueFilter) => { setLoiFilter(f); setLoiKey(k => k + 1); setView('loi') }
 
+    /** Bấm nhanh ngay trên danh sách: tick Xong hoặc chọn % — không cần mở hộp chi tiết. Trả true nếu lưu được. */
+    const quickSet = async (task: SupabaseTask, pct: number): Promise<boolean> => {
+        if (!canWrite) return false
+        if (pct >= 100 && !canMarkDone(task)) { setToast('Còn lỗi mở — đóng hết lỗi rồi mới tick Xong.'); return false }
+        const err = await updateTaskFields(task.id, quickFields(task.tags, pct))
+        if (err) { setToast('Không lưu được: ' + err); return false }
+        setToast(pct >= 100 ? 'Đã xong ✓' : `Đã lưu ${pct}%`)
+        void onRefreshTask(task.id)
+        return true
+    }
+
     if (!tasks.length) {
         if (!settled) return <div className="bg-white rounded-2xl border border-slate-200 p-8 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải hạng mục…</div>
         return <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
@@ -183,7 +194,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
             </div>}
             </>}
-            {mode === 'progress' && <WeekGoalsCard tasks={tasks} today={today} onOpen={setOpenId} />}
+            {mode === 'progress' && <WeekGoalsCard tasks={tasks} today={today} onOpen={setOpenId} onQuick={canWrite ? quickSet : undefined} />}
             {mode === 'progress' && onOpenGantt && (
                 <div className="flex justify-end"><button onClick={onOpenGantt} className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-3 py-2 rounded-lg">Sửa timeline (Gantt) →</button></div>
             )}
@@ -235,7 +246,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     </div>
                 ) : (
                     <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-                        {shown.map(({ task, row }) => <RowItem key={task.id} task={task} row={row} showMoney={canSeeMoney} onOpen={() => setOpenId(task.id)} />)}
+                        {shown.map(({ task, row }) => <RowItem key={task.id} task={task} row={row} showMoney={canSeeMoney} onOpen={() => setOpenId(task.id)} onQuick={canWrite ? quickSet : undefined} />)}
                     </div>
                 )}
             </>}
@@ -294,14 +305,44 @@ const Stat = ({ label, value, warn }: { label: string; value: string; warn?: boo
     </div>
 )
 
-const RowItem = ({ task, row, showMoney, onOpen }: { task: SupabaseTask; row: HangMucRow; showMoney: boolean; onOpen: () => void }) => {
+type QuickFn = (task: SupabaseTask, pct: number) => Promise<boolean>
+const PCTS = [0, 25, 50, 75, 100]
+
+/** Vòng tròn tick + ô % bấm nhanh. Bấm vòng tròn = Xong ngay; bấm % = chọn 0/25/50/75/Xong. Hiện kết quả tức thì, lưu sau. */
+const useQuick = (task: SupabaseTask, onQuick?: QuickFn) => {
+    const [opt, setOpt] = useState<number | null>(null)
+    const [pick, setPick] = useState(false)
+    useEffect(() => { setOpt(null) }, [task.progress, task.status])
+    const pct = opt ?? Math.round(task.progress ?? 0)
+    const done = opt !== null ? opt >= 100 : isTaskDone(task)
+    const set = async (p: number) => {
+        if (!onQuick) return
+        setPick(false); setOpt(p)
+        if (!(await onQuick(task, p))) setOpt(null)
+    }
+    return { pct, done, pick, setPick, set }
+}
+const Tick = ({ done, warn, onClick }: { done: boolean; warn?: boolean; onClick?: () => void }) => (
+    <button type="button" disabled={!onClick} onClick={onClick} aria-label={done ? 'Đã xong — bấm để sửa %' : 'Tick xong'} className="shrink-0 w-11 h-11 -my-1.5 -ml-1.5 flex items-center justify-center active:scale-90">
+        <span className={`w-6 h-6 rounded-full border-2 flex items-center justify-center text-[13px] font-bold ${done ? 'bg-emerald-600 border-emerald-600 text-white' : warn ? 'border-rose-500' : 'border-slate-300'}`}>{done ? '✓' : ''}</span>
+    </button>
+)
+const PctChips = ({ value, onPick }: { value: number; onPick: (p: number) => void }) => (
+    <div className="flex gap-1.5 px-3 pb-2.5 pt-0.5">
+        {PCTS.map(p => <button key={p} type="button" onClick={() => onPick(p)} className={`flex-1 min-h-[40px] rounded-lg text-[13px] font-bold border ${value === p ? 'bg-slate-900 text-white border-slate-900' : p === 100 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-white text-slate-700 border-slate-200'}`}>{p === 100 ? 'Xong' : p + '%'}</button>)}
+    </div>
+)
+
+const RowItem = ({ task, row, showMoney, onOpen, onQuick }: { task: SupabaseTask; row: HangMucRow; showMoney: boolean; onOpen: () => void; onQuick?: QuickFn }) => {
     const bad = row.flags.length > 0
     const stage = stageOf(task)
+    const q = useQuick(task, onQuick)
     return (
-        <button onClick={onOpen} className={`w-full text-left px-3.5 py-3 flex items-center gap-3 hover:bg-slate-50 ${bad ? 'bg-rose-50/60' : ''}`}>
-            <div className="flex-1 min-w-0">
+        <div className={bad ? 'bg-rose-50/60' : ''}>
+        <div className="w-full px-3.5 py-3 flex items-center gap-2">
+            <Tick done={q.done} warn={bad} onClick={onQuick ? () => (q.done ? q.setPick(v => !v) : q.set(100)) : undefined} />
+            <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left">
                 <div className="flex items-center gap-2">
-                    {row.done && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
                     <span className={`text-sm font-semibold truncate ${row.done ? 'text-slate-500' : 'text-slate-900'}`}>{task.name}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-slate-500 tabular-nums">
@@ -315,9 +356,13 @@ const RowItem = ({ task, row, showMoney, onOpen }: { task: SupabaseTask; row: Ha
                 {bad && <div className="mt-1.5 flex flex-wrap gap-1">
                     {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
                 </div>}
-            </div>
-            <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
-        </button>
+            </button>
+            {onQuick
+                ? <button type="button" onClick={() => q.setPick(v => !v)} className="shrink-0 min-w-[52px] min-h-[40px] px-2 rounded-lg border border-slate-200 bg-white text-[13px] font-bold text-slate-800 tabular-nums">{q.pct}%</button>
+                : <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />}
+        </div>
+        {q.pick && <PctChips value={q.pct} onPick={q.set} />}
+        </div>
     )
 }
 
@@ -348,9 +393,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
         if (next === 'done' && !canMarkDone(task)) { setMsg(`Còn ${row.open} lỗi mở — sửa và đóng hết lỗi rồi mới bấm Xong.`); return }
         setBusy('stage')
         const cur = Math.round(task.progress || 0)
-        const fields = next === 'done' ? { status: 'DONE', progress: 100 }
-            : next === 'doing' ? { status: 'DOING', progress: cur > 0 && cur < 100 ? cur : 50 }
-            : { status: 'TODO', progress: 0 }
+        const fields = quickFields(task.tags, next === 'done' ? 100 : next === 'doing' ? (cur > 0 && cur < 100 ? cur : 50) : 0)
         const err = await updateTaskFields(task.id, fields)
         if (!err) await onRefreshTask(task.id)
         setBusy(null)
@@ -651,7 +694,25 @@ const ExpenseForm = ({ projectId, task, today, onSaved, onCancel }: { projectId:
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
 /** MỤC TIÊU TUẦN — hạng mục phải xong trong tuần này (theo ngày kết thúc trên timeline) + việc nợ từ tuần trước. */
-const WeekGoalsCard = ({ tasks, today, onOpen }: { tasks: SupabaseTask[]; today: string; onOpen: (id: string) => void }) => {
+const GoalRow = ({ t, late, today, onOpen, onQuick }: { t: SupabaseTask; late: boolean; today: string; onOpen: (id: string) => void; onQuick?: QuickFn }) => {
+    const q = useQuick(t, onQuick)
+    const overdue = !q.done && !!t.end_date && t.end_date < today
+    return (
+        <div className="border-t border-slate-100">
+            <div className="w-full flex items-center gap-2 px-3 py-2">
+                <Tick done={q.done} warn={overdue} onClick={onQuick ? () => (q.done ? q.setPick(v => !v) : q.set(100)) : undefined} />
+                <button type="button" onClick={() => onOpen(t.id)} className={`flex-1 min-w-0 truncate text-left text-sm py-1.5 ${q.done ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.name}</button>
+                <span className={`shrink-0 text-[12px] font-semibold ${!q.done && (late || overdue) ? 'text-rose-700' : 'text-slate-500'}`}>{t.end_date ? ddmm(t.end_date) : ''}</span>
+                {onQuick
+                    ? <button type="button" onClick={() => q.setPick(v => !v)} className="shrink-0 min-w-[52px] min-h-[36px] px-2 rounded-lg border border-slate-200 bg-white text-[13px] font-bold text-slate-800 tabular-nums">{q.pct}%</button>
+                    : <span className="shrink-0 text-[12px] text-slate-500">{q.pct}%</span>}
+            </div>
+            {q.pick && <PctChips value={q.pct} onPick={q.set} />}
+        </div>
+    )
+}
+
+const WeekGoalsCard = ({ tasks, today, onOpen, onQuick }: { tasks: SupabaseTask[]; today: string; onOpen: (id: string) => void; onQuick?: QuickFn }) => {
     const [all, setAll] = useState(false)
     const g = useMemo(() => weekGoals(tasks, today), [tasks, today])
     if (!g.total) return (
@@ -670,18 +731,7 @@ const WeekGoalsCard = ({ tasks, today, onOpen }: { tasks: SupabaseTask[]; today:
                 <div className="mt-1.5 h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-600" style={{ width: `${pct}%` }} /></div>
                 {g.carried.length > 0 && <p className="mt-1.5 text-[12px] font-semibold text-rose-700">{g.carried.length} hạng mục nợ từ tuần trước</p>}
             </div>
-            {shown.map(({ t, late }) => {
-                const done = isTaskDone(t)
-                const overdue = !done && !!t.end_date && t.end_date < today
-                return (
-                    <button key={t.id} onClick={() => onOpen(t.id)} className="w-full flex items-center gap-2 px-3 py-2 text-left border-t border-slate-100">
-                        <span className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${done ? 'bg-emerald-600 border-emerald-600 text-white' : overdue ? 'border-rose-500' : 'border-slate-300'}`}>{done ? '✓' : ''}</span>
-                        <span className={`flex-1 min-w-0 truncate text-sm ${done ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.name}</span>
-                        <span className="shrink-0 text-[12px] text-slate-500">{Math.round(t.progress ?? 0)}%</span>
-                        <span className={`shrink-0 text-[12px] font-semibold ${late || overdue ? 'text-rose-700' : 'text-slate-500'}`}>{t.end_date ? ddmm(t.end_date) : ''}</span>
-                    </button>
-                )
-            })}
+            {shown.map(({ t, late }) => <GoalRow key={t.id} t={t} late={late} today={today} onOpen={onOpen} onQuick={onQuick} />)}
             {items.length > 6 && <button onClick={() => setAll(v => !v)} className="w-full py-2 text-[13px] font-semibold text-slate-600 border-t border-slate-100">{all ? 'Thu gọn' : `Xem cả ${items.length} hạng mục`}</button>}
         </div>
     )

@@ -67,6 +67,13 @@ export const forecastOf = (t: TaskLike): string | null => {
 export const withForecast = (tags: string[] | null | undefined, date: string | null): string[] =>
     [...(Array.isArray(tags) ? tags : []).filter(x => !(typeof x === 'string' && x.startsWith(FORECAST_TAG))), ...(date ? [FORECAST_TAG + date] : [])]
 
+/** % do giám sát bấm trong app — lần đồng bộ kế tiếp app ghi số này ngược về cột TIẾN ĐỘ của Sheet rồi tự bỏ nhãn. */
+export const APP_PCT_TAG = 'app_pct:'
+export const withAppPct = (tags: string[] | null | undefined, pct: number): string[] =>
+    [...(Array.isArray(tags) ? tags : []).filter(x => !(typeof x === 'string' && x.startsWith(APP_PCT_TAG))), APP_PCT_TAG + Math.max(0, Math.min(100, Math.round(pct)))]
+export const quickFields = (tags: string[] | null | undefined, pct: number) =>
+    ({ status: pct >= 100 ? 'DONE' : pct > 0 ? 'DOING' : 'TODO', progress: pct, tags: withAppPct(tags, pct) })
+
 export type Stage = 'todo' | 'doing' | 'done'
 export const stageOf = (t: TaskLike): Stage => {
     if (isTaskDone(t)) return 'done'
