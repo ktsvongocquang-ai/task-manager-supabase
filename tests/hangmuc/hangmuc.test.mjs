@@ -187,3 +187,15 @@ test('ghi lỗi đọc-gộp-ghi: 2 lần thêm liên tiếp đều còn, sửa 
   await S.appendIssue('t2', { id: 'z', status: 'OPEN' });
   assert.deepEqual(FAKE.rows.get('t2').issues.map(i => i.id), ['z', 'x', 'y']);
 });
+
+test('mục tiêu tuần: hạng mục đến hạn trong tuần (T2–CN) + nợ tuần trước chưa xong', () => {
+  const t = (id, end, o = {}) => ({ id, name: id, end_date: end, status: 'DOING', progress: 50, issues: [], ...o });
+  const g = L.weekGoals([
+    t('nợ', '2026-12-02'), t('nợ-đã-xong', '2026-12-03', { status: 'DONE', progress: 100 }),
+    t('t2', '2026-12-07'), t('cn', '2026-12-13', { status: 'DONE', progress: 100 }), t('tuần-sau', '2026-12-14'), t('không-hạn', null),
+  ], '2026-12-10');
+  assert.equal(g.from, '2026-12-07'); assert.equal(g.to, '2026-12-13');
+  assert.deepEqual(g.due.map(x => x.id), ['t2', 'cn']);
+  assert.deepEqual(g.carried.map(x => x.id), ['nợ']);
+  assert.equal(g.done, 1); assert.equal(g.total, 3);
+});

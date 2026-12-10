@@ -68,3 +68,24 @@ test('đoạn Apps Script có link kèm mã kết nối và là JavaScript hợp
   assert.ok(s.includes('/api/v1/sheet/sync?t=' + signSheet(PID)));
   assert.doesNotThrow(() => new Function(s));
 });
+
+test('nhắc báo cáo chủ nhà: bỏ qua công trình đã gửi, nhắc người phụ trách và người chụp', async () => {
+  const { _setDbForTest } = await import('../../lib/core/db.js');
+  const { runClientReminder, clientSentJob } = await import('../../lib/core/cron.js');
+  const { fakeDb, seed, PR, P } = await import('./fake-db.mjs');
+  const { todayVN } = await import('../../lib/core/text.js');
+  const day = todayVN();
+  const s = seed(day);
+  s.ai_cron_runs = [...(s.ai_cron_runs || [])];
+  const F = fakeDb(s); _setDbForTest(F);
+  const r = await runClientReminder({ session: 'sang', force: true });
+  assert.equal(r.session, 'sang');
+  assert.ok(Array.isArray(r.reminded));
+  const names = r.reminded.map(x => x.cong_trinh);
+  // đánh dấu đã gửi cho mọi công trình → lần sau không nhắc ai
+  const all = (s.v_projects || []).filter(p => p.source === 'construction');
+  for (const p of all) s.ai_cron_runs.push({ job: clientSentJob(p.id, 'sang'), run_date: day });
+  _setDbForTest(fakeDb(s));
+  const r2 = await runClientReminder({ session: 'sang', force: true });
+  assert.equal(r2.reminded.length, 0, 'đã gửi thì không nhắc: ' + names.join(','));
+});

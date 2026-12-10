@@ -27,8 +27,8 @@ export const SheetConnect = ({ projectId, linked }: { projectId: string; linked:
 
     return (
         <>
-            <button onClick={load} className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg flex items-center gap-1.5">
-                <SheetIcon className="w-4 h-4" />{linked ? `Google Sheet · ${linked} hạng mục` : 'Kết nối Google Sheet'}
+            <button onClick={load} className="text-[12px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full flex items-center gap-1.5 whitespace-nowrap">
+                <SheetIcon className="w-4 h-4" />{linked ? `Theo Google Sheet · ${linked} hạng mục` : 'Kết nối Google Sheet'}
             </button>
             {open && <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setOpen(false)}>
                 <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>

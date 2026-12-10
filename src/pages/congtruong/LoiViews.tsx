@@ -367,10 +367,11 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                         </label>
                     </div>
 
-                    {err && <p className="text-sm text-rose-600">{err}</p>}
                 </div>
 
                 <div className="sticky bottom-0 bg-white border-t border-slate-200 p-3 space-y-2">
+                    {/* Báo lỗi nằm ngay trên nút Lưu — luôn thấy, không bị khuất khi cuộn */}
+                    {err && <p role="alert" className="text-sm font-semibold px-3 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">{err}</p>}
                     {batch.length > 0 && <button onClick={exportBatch} disabled={pdfBusy || saving} className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
                         {pdfBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}Xuất 1 PDF cho {batch.length} lỗi vừa chụp
                     </button>}
@@ -402,6 +403,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
     const today = todayLocal()
     const [f, setF] = useState<IssueFilter>({ status: 'open', ...initialFilter, today })
     const [showTeams, setShowTeams] = useState(false)
+    const [more, setMore] = useState(false)
     const [busy, setBusy] = useState(false)
     const [msg, setMsg] = useState('')
     const opts = useIssueOptions(tasks)
@@ -436,7 +438,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
     return (
         <div className="space-y-3">
             {/* Tổng hợp theo đội — xem trước khi duyệt thanh toán khoán */}
-            {summary.length > 0 && (
+            {more && summary.length > 0 && (
                 <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                     <button onClick={() => setShowTeams(v => !v)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-bold text-slate-800">
                         Tổng hợp theo đội <span className="text-[12px] font-normal text-slate-500">{showTeams ? 'Thu gọn' : `${summary.length} đội · xem`}</span>
@@ -474,7 +476,11 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                     </button>
                 ))}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            {/* Bộ lọc phụ gọn sau 1 nút — màn chính chỉ còn chọn đội, gửi PDF, danh sách lỗi */}
+            <button type="button" onClick={() => setMore(v => !v)} className="text-[13px] font-semibold text-slate-600 underline underline-offset-2">
+                {more ? 'Ẩn bộ lọc' : `Lọc theo hạng mục, tầng, trạng thái${f.taskId || f.floor || (f.status && f.status !== 'open') ? ' (đang lọc)' : ''}`}
+            </button>
+            {(more || !!f.taskId || !!f.floor || (!!f.status && f.status !== 'open')) && <div className="grid grid-cols-3 gap-2">
                 <select value={f.taskId || ''} onChange={e => setF({ ...f, taskId: e.target.value || undefined })} className={sel}>
                     <option value="">Mọi hạng mục</option>
                     {taskOpts.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -490,7 +496,7 @@ export const IssueListView = ({ tasks, projectName, authorName, onOpenTask, init
                     <option value="resolved">Đã sửa</option>
                     <option value="all">Tất cả</option>
                 </select>
-            </div>
+            </div>}
 
             <button onClick={exportPdf} disabled={busy || !shown.length}
                 className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-900 text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">

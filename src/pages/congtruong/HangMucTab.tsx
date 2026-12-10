@@ -6,6 +6,7 @@ import {
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
     type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, defectCode, distinctValues,
+    weekGoals, isTaskDone,
 } from './hangMucLogic'
 import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
@@ -181,6 +182,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
             </div>
             </>}
+            {mode === 'progress' && <WeekGoalsCard tasks={tasks} today={today} onOpen={setOpenId} />}
             {mode === 'progress' && onOpenGantt && (
                 <div className="flex justify-end"><button onClick={onOpenGantt} className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-3 py-2 rounded-lg">Sửa timeline (Gantt) →</button></div>
             )}
@@ -202,8 +204,8 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <Stat label="Hạng mục xong" value={`${doneCount}/${items.length}`} />
                     <Stat label="Lỗi đang mở" value={String(totals.open)} warn={totals.open > 0} />
-                    <Stat label="Tổng công" value={String(totals.cong)} />
-                    <Stat label="Chi / Khoán" value={`${money(totals.chi)} / ${totals.khoan ? money(totals.khoan) : '—'}`} warn={totals.khoan > 0 && totals.chi > totals.khoan} />
+                    {totals.cong > 0 && <Stat label="Tổng công" value={String(totals.cong)} />}
+                    {(totals.chi > 0 || totals.khoan > 0) && <Stat label="Chi / Khoán" value={`${money(totals.chi)} / ${totals.khoan ? money(totals.khoan) : '—'}`} warn={totals.khoan > 0 && totals.chi > totals.khoan} />}
                 </div>
             )}
 
@@ -305,8 +307,8 @@ const RowItem = ({ task, row, showMoney, onOpen }: { task: SupabaseTask; row: Ha
                     {task.end_date && <span>Hạn {fmtD(task.end_date).slice(0, 5)}{row.forecast && row.forecast !== task.end_date ? ` · dự kiến ${fmtD(row.forecast).slice(0, 5)}` : ''}</span>}
                     {task.subcontractor && <span className="truncate max-w-[140px]">{task.subcontractor}</span>}
                     <span>Lỗi mở <b className={row.open ? 'text-rose-600' : 'text-slate-700'}>{row.open}</b></span>
-                    {showMoney && <span>Công <b className="text-slate-700">{row.cong}</b></span>}
-                    {showMoney && <span>Chi <b className="text-slate-700">{money(row.chi)}</b>{row.khoan ? ` / ${money(row.khoan)}` : ''}</span>}
+                    {showMoney && row.cong > 0 && <span>Công <b className="text-slate-700">{row.cong}</b></span>}
+                    {showMoney && (row.chi > 0 || row.khoan > 0) && <span>Chi <b className="text-slate-700">{money(row.chi)}</b>{row.khoan ? ` / ${money(row.khoan)}` : ''}</span>}
                 </div>
                 {bad && <div className="mt-1.5 flex flex-wrap gap-1">
                     {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
@@ -335,7 +337,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
     const [msg, setMsg] = useState('')
     const [showExpenseForm, setShowExpenseForm] = useState(false)
     const [editId, setEditId] = useState<string | null>(null)
-    const [viewer, setViewer] = useState<{ urls: string[]; title: string; caption?: string } | null>(null)
+    const [viewer, setViewer] = useState<{ urls: string[]; title: string; caption?: string; issue?: SiteIssue } | null>(null)
     const [draft, setDraft] = useState({ title: '', floor: '', area: '', team: '' })
 
     const setStage = async (next: Stage) => {
@@ -415,7 +417,18 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
 
     return (
         <div className="fixed inset-0 z-[65] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
-            {viewer && <PhotoViewer urls={viewer.urls} title={viewer.title} caption={viewer.caption} onClose={() => setViewer(null)} />}
+            {viewer && <PhotoViewer urls={viewer.urls} title={viewer.title} caption={viewer.caption} onClose={() => setViewer(null)}
+                {...(canWrite && viewer.issue ? (it => ({
+                    text: it.title || '',
+                    onSaveText: async (t: string) => { if (!t) return 'Lỗi phải có mô tả.'; const e = await patchIssue(task.id, it.id, { title: t }); if (!e) await onRefreshTask(task.id); return e },
+                    onDelete: async (url: string) => {
+                        const left = viewer.urls.filter(u => u !== url)
+                        if (!left.length) return 'Lỗi phải có ít nhất 1 ảnh. Muốn bỏ cả lỗi thì dùng nút "Xoá lỗi".'
+                        const e = await patchIssue(task.id, it.id, { photos: left, photoBefore: left[0] })
+                        if (!e) { setViewer(v => v ? { ...v, urls: left } : v); await onRefreshTask(task.id) }
+                        return e
+                    },
+                }))(viewer.issue) : {})} />}
             <div className="bg-slate-50 w-full sm:max-w-xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
@@ -471,7 +484,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                     <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
                                         <div className="flex gap-3">
                                             <div className="flex gap-1.5 shrink-0">
-                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · ') })} />
+                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · '), issue: i })} />
                                                 <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa`, caption: i.title || '' })} />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
@@ -629,6 +642,45 @@ const ExpenseForm = ({ projectId, task, today, onSaved, onCancel }: { projectId:
                     {saving ? 'Đang lưu…' : `Ghi ${value ? money(value) : 'chi phí'}`}
                 </button>
             </div>
+        </div>
+    )
+}
+
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+/** MỤC TIÊU TUẦN — hạng mục phải xong trong tuần này (theo ngày kết thúc trên timeline) + việc nợ từ tuần trước. */
+const WeekGoalsCard = ({ tasks, today, onOpen }: { tasks: SupabaseTask[]; today: string; onOpen: (id: string) => void }) => {
+    const [all, setAll] = useState(false)
+    const g = useMemo(() => weekGoals(tasks, today), [tasks, today])
+    if (!g.total) return (
+        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-500">Mục tiêu tuần {ddmm(g.from)}–{ddmm(g.to)}: không có hạng mục nào đến hạn.</div>
+    )
+    const items = [...g.carried.map(t => ({ t, late: true })), ...g.due.map(t => ({ t, late: false }))]
+    const shown = all ? items : items.slice(0, 6)
+    const pct = Math.round((g.done / Math.max(1, g.total)) * 100)
+    return (
+        <div className="bg-white rounded-xl border border-slate-200">
+            <div className="px-3 pt-3 pb-2">
+                <div className="flex items-baseline gap-2">
+                    <div className="flex-1 font-bold text-slate-900">Mục tiêu tuần {ddmm(g.from)}–{ddmm(g.to)}</div>
+                    <div className="text-sm font-bold text-slate-900">{g.done}/{g.total} xong</div>
+                </div>
+                <div className="mt-1.5 h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-600" style={{ width: `${pct}%` }} /></div>
+                {g.carried.length > 0 && <p className="mt-1.5 text-[12px] font-semibold text-rose-700">{g.carried.length} hạng mục nợ từ tuần trước</p>}
+            </div>
+            {shown.map(({ t, late }) => {
+                const done = isTaskDone(t)
+                const overdue = !done && !!t.end_date && t.end_date < today
+                return (
+                    <button key={t.id} onClick={() => onOpen(t.id)} className="w-full flex items-center gap-2 px-3 py-2 text-left border-t border-slate-100">
+                        <span className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${done ? 'bg-emerald-600 border-emerald-600 text-white' : overdue ? 'border-rose-500' : 'border-slate-300'}`}>{done ? '✓' : ''}</span>
+                        <span className={`flex-1 min-w-0 truncate text-sm ${done ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.name}</span>
+                        <span className="shrink-0 text-[12px] text-slate-500">{Math.round(t.progress ?? 0)}%</span>
+                        <span className={`shrink-0 text-[12px] font-semibold ${late || overdue ? 'text-rose-700' : 'text-slate-500'}`}>{t.end_date ? ddmm(t.end_date) : ''}</span>
+                    </button>
+                )
+            })}
+            {items.length > 6 && <button onClick={() => setAll(v => !v)} className="w-full py-2 text-[13px] font-semibold text-slate-600 border-t border-slate-100">{all ? 'Thu gọn' : `Xem cả ${items.length} hạng mục`}</button>}
         </div>
     )
 }

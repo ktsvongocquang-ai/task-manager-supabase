@@ -19,6 +19,14 @@
         {
             "path": "/api/v1?__path=cron/sync-accounting",
             "schedule": "0 15 * * *"
+        },
+        {
+            "path": "/api/v1?__path=cron/client-reminder&session=sang",
+            "schedule": "15 4 * * 1-6"
+        },
+        {
+            "path": "/api/v1?__path=cron/client-reminder&session=chieu",
+            "schedule": "0 10 * * 1-6"
         }
     ],
     "functions": {

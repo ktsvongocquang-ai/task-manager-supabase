@@ -27,7 +27,7 @@ import { handleMcp } from '../lib/core/mcp.js';
 import { sendTelegram } from '../lib/core/notify.js';
 import crypto from 'node:crypto';
 import { db } from '../lib/core/db.js';
-import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief } from '../lib/core/cron.js';
+import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, runClientReminder, markClientSent } from '../lib/core/cron.js';
 import { handleChatMessage } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
@@ -161,7 +161,17 @@ export default async function handler(req, res) {
       if (parts[1] === 'diary-reminder') return send(res, 200, await runDiaryReminder(q));
       if (parts[1] === 'daily-report') return send(res, 200, await runDailyReport(q));
       if (parts[1] === 'weekly-report') return send(res, 200, await runWeeklyReport(q));
+      if (parts[1] === 'client-reminder') return send(res, 200, await runClientReminder(q));
       return send(res, 404, { error: 'Không có job này' });
+    }
+
+    // App báo đã gửi báo cáo chủ nhà cho 1 buổi (để lịch nhắc không nhắn nữa).
+    if (route === 'report/client-sent') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      await authenticateUser(req);
+      const b = await readJson(req);
+      if (!/^[0-9a-f-]{36}$/i.test(String(b?.projectId || ''))) return send(res, 400, { error: 'Thiếu projectId' });
+      return send(res, 200, await markClientSent(String(b.projectId), String(b?.session || '')));
     }
 
     // Google Sheet tiến độ <-> app (Apps Script trong Sheet gọi vào bằng mã kết nối riêng của công trình).

@@ -158,7 +158,7 @@ export const NhatKyList = (props: Props) => {
 const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = false, onChanged, onRefreshTask }: Props) => {
     const [flt, setFlt] = useState('')
     const [find, setFind] = useState('')
-    const [viewer, setViewer] = useState<{ urls: string[]; caption: string } | null>(null)
+    const [viewer, setViewer] = useState<{ urls: string[]; caption: string; note?: DiaryLogRow } | null>(null)
     const days = useMemo(() => {
         const m = new Map<string, { full?: DiaryLogRow; quick: DiaryLogRow[] }>()
         for (const l of logs) {
@@ -207,7 +207,23 @@ const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = fals
 
     return (
         <div className="space-y-2">
-            {viewer && <PhotoViewer urls={viewer.urls} title="Nhật ký" caption={viewer.caption} onClose={() => setViewer(null)} />}
+            {viewer && <PhotoViewer urls={viewer.urls} title="Nhật ký" caption={viewer.caption} onClose={() => setViewer(null)}
+                {...(canWrite && viewer.note ? (q => ({
+                    text: parseNoteText(q.notes).text,
+                    onSaveText: async (t: string) => {
+                        const p = parseNoteText(q.notes)
+                        const { error } = await supabase.from('daily_logs').update({ notes: noteText({ text: t, floor: floorOfNote(q.notes) || null, tag: p.tags.find(x => NOTE_TAGS.includes(x)) || null }) || null }).eq('id', q.id)
+                        if (!error) onChanged?.()
+                        return error ? error.message : null
+                    },
+                    onDelete: async (url: string) => {
+                        const left = (q.photo_urls || []).filter(u => u !== url)
+                        // Ghi nhanh chỉ có 1 ảnh → xoá ảnh là xoá cả ghi nhanh đó
+                        const { error } = left.length ? await supabase.from('daily_logs').update({ photo_urls: left }).eq('id', q.id) : await supabase.from('daily_logs').delete().eq('id', q.id)
+                        if (!error) onChanged?.()
+                        return error ? 'Không xoá được: ' + error.message : null
+                    },
+                }))(viewer.note) : {})} />}
             <p className="text-[12px] text-slate-500 px-1">Mỗi ghi nhanh: bấm ảnh để xem to, bấm bút để sửa, xoá hoặc chuyển thành lỗi giao đội.</p>
             {msg && <p className="text-sm px-3 py-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">{msg}</p>}
             {days.map(d => {
@@ -239,7 +255,7 @@ const NhatKyTheoNgay = ({ projectName, author, logs, tasks = [], canWrite = fals
                                         {opts.map(o => <span key={o} className="shrink-0"><Chip on={flt === o} onClick={() => setFlt(flt === o ? '' : o)}>{o}</Chip></span>)}
                                     </div>}
                                     <div className="space-y-1.5">
-                                        {shown.map(q => <NoteCard key={q.id + (q.notes || '') + (q.work_item || '')} q={q} tasks={tasks} canWrite={canWrite} onChanged={onChanged} onRefreshTask={onRefreshTask} onView={(urls, caption) => setViewer({ urls, caption })} />)}
+                                        {shown.map(q => <NoteCard key={q.id + (q.notes || '') + (q.work_item || '')} q={q} tasks={tasks} canWrite={canWrite} onChanged={onChanged} onRefreshTask={onRefreshTask} onView={(urls, caption) => setViewer({ urls, caption, note: q })} />)}
                                     </div>
                                 </>
                             })()}

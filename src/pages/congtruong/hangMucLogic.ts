@@ -235,3 +235,19 @@ export function defectCode(id: string): string {
     for (const ch of String(id || '')) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0
     return 'L' + h.toString(36).toUpperCase().padStart(4, '0').slice(-4)
 }
+
+// ── MỤC TIÊU TUẦN ─────────────────────────────────────────────────────────────
+// Tự rút từ timeline (Sheet là bản gốc): hạng mục có hạn xong rơi vào tuần này = mục tiêu tuần;
+// hạng mục quá hạn từ các tuần trước mà chưa xong = nợ phải trả trong tuần.
+const addDaysIso = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+export interface WeekGoals<T> { from: string; to: string; due: T[]; carried: T[]; done: number; total: number }
+/** Tuần tính từ thứ Hai đến Chủ nhật chứa `today` (YYYY-MM-DD). */
+export function weekGoals<T extends TaskLike>(tasks: T[], today: string): WeekGoals<T> {
+    const dow = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7   // 0 = thứ Hai
+    const from = addDaysIso(today, -dow), to = addDaysIso(from, 6)
+    const byEnd = (a: T, b: T) => String(a.end_date).localeCompare(String(b.end_date))
+    const due = tasks.filter(t => t.end_date && t.end_date >= from && t.end_date <= to).sort(byEnd)
+    const carried = tasks.filter(t => t.end_date && t.end_date < from && !isTaskDone(t)).sort(byEnd)
+    const done = due.filter(isTaskDone).length
+    return { from, to, due, carried, done, total: due.length + carried.length }
+}

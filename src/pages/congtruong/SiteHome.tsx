@@ -624,10 +624,7 @@ export const SiteHome = () => {
 
                     {tab === 'progress' && lean && !ganttOpen && (
                         <div className="mt-3 space-y-2">
-                            {canManage && <div className="flex items-center justify-between gap-2">
-                                <span className="text-[12px] text-slate-500">{sheetLinked ? 'Tiến độ lấy từ Google Sheet — sửa trên Sheet, app tự cập nhật.' : ''}</span>
-                                <SheetConnect projectId={selectedProjectId} linked={sheetLinked} />
-                            </div>}
+                            {canManage && <div className="flex justify-end"><SheetConnect projectId={selectedProjectId} linked={sheetLinked} /></div>}
                             <HangMucTab
                                 projectId={selectedProjectId}
                                 projectName={selectedProject?.name}
@@ -637,7 +634,7 @@ export const SiteHome = () => {
                                 canSeeMoney={canManage}
                                 onRefreshTask={refreshTask}
                                 mode="progress"
-                                onOpenGantt={canManage ? () => setGanttOpen(true) : undefined}
+                                onOpenGantt={canManage && !sheetLinked ? () => setGanttOpen(true) : undefined}
                             />
                         </div>
                     )}

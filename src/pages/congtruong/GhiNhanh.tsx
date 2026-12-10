@@ -165,6 +165,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-slate-900 text-slate-900 text-sm font-bold disabled:opacity-40">Lưu & chụp tiếp</button>
                 <button onClick={() => save(false)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl bg-slate-900 text-white text-sm font-bold disabled:opacity-40">{saving ? 'Đang lưu…' : 'Lưu'}</button>
             </>}>
+            {err && <p role="alert" className="text-sm font-semibold px-3 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">{err}</p>}
             {note && <p className="text-sm px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">{note}</p>}
             <div className="flex gap-2 flex-wrap">
                 {photos.map((p, i) => {
@@ -213,7 +214,6 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 className="w-full py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold flex items-center justify-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />Đây là lỗi của đội → Chụp lỗi
             </button>
-            {err && <p className="text-sm text-rose-600">{err}</p>}
         </Sheet>
         </>
     )
@@ -310,7 +310,14 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         const files = (await Promise.all(clientChosen.map((p, i) => urlToFile(p.url, `${safeFileName(projectName)} ${today} ${i + 1}`)))).filter(Boolean) as File[]
         const r = await shareFiles(files, text)
         setBusy('')
-        if (r !== 'cancelled' && session !== 'ca_ngay') markClientSent(projectId, today, session)
+        if (r !== 'cancelled' && session !== 'ca_ngay') {
+            markClientSent(projectId, today, session)
+            // Báo máy chủ để lịch nhắc Zalo/Telegram không nhắc buổi này nữa
+            void supabase.auth.getSession().then(({ data }) => fetch('/api/v1/report/client-sent', {
+                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` },
+                body: JSON.stringify({ projectId, session }),
+            })).catch(() => { /* mất sóng: bỏ qua, chỉ bị nhắc thừa 1 lần */ })
+        }
         if (r === 'fallback') setMsg('Máy này không gửi ảnh thẳng được. Chữ đã copy sẵn, dán vào Zalo; ảnh gửi từ thư viện.')
         else if (r === 'shared') setMsg('Đã gửi. Nếu Zalo chỉ hiện ảnh, dán chữ (đã copy sẵn) vào khung chat.')
     }
