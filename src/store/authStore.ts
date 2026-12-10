@@ -1,3 +1,4 @@
+import { adminHeaders } from '../services/adminApi'
 import { create } from 'zustand'
 import { supabase } from '../services/supabase'
 import type { Profile } from '../types'
@@ -79,7 +80,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         try {
                             const res = await fetch('/api/admin', {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
+                                headers: await adminHeaders(),
                                 body: JSON.stringify({
                                     action: 'auto_provision_profile',
                                     payload: {

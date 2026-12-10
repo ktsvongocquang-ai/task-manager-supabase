@@ -39,6 +39,20 @@ export default async function handler(req, res) {
         auth: { autoRefreshToken: false, persistSession: false }
     });
 
+    // ── Xác thực: chỉ người đã đăng nhập mới gọi được; thao tác quản trị chỉ dành cho Admin. ──
+    // (Trước đây đường này không kiểm tra gì: ai biết địa chỉ cũng đổi được mật khẩu người khác hoặc tự tạo tài khoản.)
+    const token = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token) return res.status(401).json({ error: 'Chưa đăng nhập' });
+    const { data: who, error: whoErr } = await supabaseAdmin.auth.getUser(token);
+    if (whoErr || !who?.user) return res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ' });
+    const caller = who.user;
+    const { data: callerProfile } = await supabaseAdmin.from('profiles').select('role').eq('id', caller.id).maybeSingle();
+    const role = callerProfile?.role || '';
+    const ADMIN_ONLY = ['update_password', 'create_user', 'update_email'];
+    const MANAGER = ['send_zalo_message', 'save_settings'];
+    if (ADMIN_ONLY.includes(action) && role !== 'Admin') return res.status(403).json({ error: 'Chỉ Admin được quản lý tài khoản' });
+    if (MANAGER.includes(action) && !/^(Admin|Quản lý)/.test(role)) return res.status(403).json({ error: 'Chỉ Admin/Quản lý dùng được chức năng này' });
+
     try {
         if (action === 'update_password') {
             const { userId, newPassword } = payload;
@@ -88,8 +102,12 @@ export default async function handler(req, res) {
         }
 
         else if (action === 'auto_provision_profile') {
-            const { id, email, full_name, role, staff_id, position } = payload;
-            
+            // Người mới đăng nhập lần đầu chỉ được tạo hồ sơ CHO CHÍNH MÌNH, vai trò mặc định — không tự chọn vai trò.
+            const { full_name, staff_id } = payload || {};
+            const id = caller.id, email = caller.email, role = 'Thiết kế', position = 'Thiết kế mới';
+            const { data: exists } = await supabaseAdmin.from('profiles').select('id').eq('id', id).maybeSingle();
+            if (exists) return res.status(409).json({ error: 'Hồ sơ đã tồn tại' });
+
             const { data, error } = await supabaseAdmin
                 .from('profiles')
                 .insert({

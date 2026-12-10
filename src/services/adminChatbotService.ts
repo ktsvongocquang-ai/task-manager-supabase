@@ -1,3 +1,4 @@
+import { adminHeaders } from './adminApi'
 import { supabase } from './supabase'
 import { getDetailedEmployeeReport, parseDateFromQuestion } from './userTracking'
 
@@ -279,7 +280,7 @@ export const processAdminQuestion = async (
             try {
                 const res = await fetch('/api/admin', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: await adminHeaders(),
                     body: JSON.stringify({
                         action: 'send_zalo_message',
                         payload: { staffName, message }

@@ -1,3 +1,4 @@
+import { adminHeaders } from '../../services/adminApi'
 import React from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend } from 'recharts';
 import {
@@ -1543,7 +1544,7 @@ export function NotificationSettings({ isOpen, onClose }: { isOpen: boolean; onC
     try {
       await fetch('/api/admin', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await adminHeaders(),
           body: JSON.stringify({
               action: 'save_settings',
               payload: { id: 'notification_settings', value: payload }

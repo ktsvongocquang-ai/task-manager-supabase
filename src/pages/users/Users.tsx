@@ -1,3 +1,4 @@
+import { adminHeaders } from '../../services/adminApi'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../services/supabase'
 import { useAuthStore } from '../../store/authStore'
@@ -98,7 +99,7 @@ export const Users = () => {
                     try {
                         const res = await fetch(`/api/admin`, {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: await adminHeaders(),
                             body: JSON.stringify({
                                 action: 'update_email',
                                 payload: {
@@ -128,7 +129,7 @@ export const Users = () => {
                     try {
                         const res = await fetch(`/api/admin`, {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: await adminHeaders(),
                             body: JSON.stringify({
                                 action: 'update_password',
                                 payload: {
@@ -169,7 +170,7 @@ export const Users = () => {
                 try {
                     const res = await fetch(`/api/admin`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: await adminHeaders(),
                         body: JSON.stringify({
                             action: 'create_user',
                             payload: {
