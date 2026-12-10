@@ -50,6 +50,7 @@ const safeLazy = (importFn: () => Promise<any>) => {
 
 // --- Lazy loaded components ---
 const ClientView = safeLazy(() => import('./pages/client/ClientView').then(m => ({ default: m.ClientView })))
+const CeoBrief = safeLazy(() => import('./pages/congtruong/CeoBrief').then(m => ({ default: m.CeoBrief })))
 const TeamBoard = safeLazy(() => import('./pages/congtruong/TeamBoard').then(m => ({ default: m.TeamBoard })))
 const PortfolioLanding = safeLazy(() => import('./pages/portfolio/PortfolioLanding').then(m => ({ default: m.PortfolioLanding })))
 const AdminLayout = safeLazy(() => import('./pages/portfolio/admin/AdminLayout').then(m => ({ default: m.AdminLayout })))
@@ -133,6 +134,15 @@ function App() {
             </Suspense>
           } />
           
+          {/* Báo cáo tối cho Admin — cần đăng nhập */}
+          <Route path="/bao-cao-toi" element={
+            <AuthGuard>
+              <Suspense fallback={<GlobalLoadingFallback />}>
+                <CeoBrief />
+              </Suspense>
+            </AuthGuard>
+          } />
+
           {/* Trang lỗi cho đội thầu — link có ký, không cần đăng nhập */}
           <Route path="/d/:token" element={
             <Suspense fallback={<GlobalLoadingFallback />}>
