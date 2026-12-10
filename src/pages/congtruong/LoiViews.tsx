@@ -128,7 +128,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const flipToPhone = () => setToPhone(v => { try { localStorage.setItem('dqh.loi.toPhone', v ? '0' : '1') } catch { /* bỏ qua */ } return !v })
     const [phoneBusy, setPhoneBusy] = useState(false)
     const stamped = useRef<Set<string>>(new Set())
-    /** Ảnh của các lỗi trong đợt → chèn mã, mô tả, vị trí, đội, hạn, công trình, giờ → đưa về máy. */
+    /** Ảnh của các lỗi trong đợt → chèn mã, mô tả, vị trí, công trình, giờ chụp → đưa về máy. */
     const savePhotosToPhone = async (list: BatchItem[], auto: boolean) => {
         const todo = auto ? list.filter(b => !stamped.current.has(b.issue.id)) : list
         if (!todo.length) return
@@ -139,10 +139,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 const i = b.issue, code = defectCode(i.id)
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
-                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [
-                    [locationOf(i), i.team ? 'Đội: ' + i.team : '', i.dueDate ? `Hạn ${i.dueDate.slice(8, 10)}/${i.dueDate.slice(5, 7)}` : ''].filter(Boolean).join(' · '),
-                    [projectName, b.taskName, when].filter(Boolean).join(' · '),
-                ] }
+                // Gọn: mã + mô tả, bên dưới 1 dòng vị trí · công trình · giờ chụp (không ghi đội, không ghi hạn)
+                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[locationOf(i), projectName, when].filter(Boolean).join(' · ')] }
                 for (let k = 0; k < b.urls.length; k++) {
                     const raw = await fetch(b.urls[k]).then(r => r.blob())
                     const out = await stampImage(raw, text)
