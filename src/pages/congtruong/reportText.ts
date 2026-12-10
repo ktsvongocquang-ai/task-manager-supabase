@@ -65,11 +65,14 @@ export const RATING = ['Tốt', 'Trung bình', 'Kém'] as const
 export const RATING_KEYS = [['an_toan', 'An toàn'], ['chat_luong', 'Chất lượng'], ['tien_do', 'Tiến độ'], ['ve_sinh', 'Vệ sinh']] as const
 export type Weather = { sang: string; chieu: string }
 export type Ratings = Record<string, string>
-export const defaultWeather = (w?: Record<string, string> | null): Weather => ({ sang: w?.sang || 'Nắng', chieu: w?.chieu || 'Nắng' })
-export const defaultRatings = (r?: Record<string, string> | null): Ratings => Object.fromEntries(RATING_KEYS.map(([k]) => [k, r?.[k] || 'Tốt']))
-export const weatherLine = (w: Weather) => `sáng ${w.sang} | chiều ${w.chieu}`
+// Không tự điền: chưa chọn thì để trống, người ghi phải chạm chọn (tránh báo cáo "Nắng / Tốt" mà không ai xác nhận).
+export const defaultWeather = (w?: Record<string, string> | null): Weather => ({ sang: w?.sang || '', chieu: w?.chieu || '' })
+export const defaultRatings = (r?: Record<string, string> | null): Ratings => Object.fromEntries(RATING_KEYS.map(([k]) => [k, r?.[k] || '']))
+export const ratingsUnset = (r: Ratings) => RATING_KEYS.every(([k]) => !r[k])
+export const weatherUnset = (w: Weather) => !w.sang && !w.chieu
+export const weatherLine = (w: Weather) => [w.sang && `sáng ${w.sang}`, w.chieu && `chiều ${w.chieu}`].filter(Boolean).join(' | ') || 'chưa ghi'
 /** Cả 4 mục Tốt → "Tốt"; có mục khác → nêu đủ để người đọc thấy ngay mục có vấn đề. */
-export const ratingLine = (r: Ratings) => RATING_KEYS.every(([k]) => (r[k] || 'Tốt') === 'Tốt') ? 'Tốt (an toàn, chất lượng, tiến độ, vệ sinh)' : RATING_KEYS.map(([k, l]) => `${l}: ${r[k] || 'Tốt'}`).join(' | ')
+export const ratingLine = (r: Ratings) => ratingsUnset(r) ? 'chưa đánh giá' : RATING_KEYS.every(([k]) => (r[k] || 'Tốt') === 'Tốt') ? 'Tốt (an toàn, chất lượng, tiến độ, vệ sinh)' : RATING_KEYS.map(([k, l]) => `${l}: ${r[k] || 'Tốt'}`).join(' | ')
 
 /** 1. Báo cáo khách: có khuôn, lịch sự, chỉ việc đã làm. Ghi nhanh nhãn nội bộ bị loại từ trước khi gọi. */
 export function clientText(p: { projectName: string; day: string; session: Session; body: string; author?: string }) {
