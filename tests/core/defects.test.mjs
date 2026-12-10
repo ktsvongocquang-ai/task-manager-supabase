@@ -52,13 +52,14 @@ test('mã lỗi có nghĩa: nghề - ngày tháng - thứ tự; app và server r
   const m = { exports: {} }; new Function('module', 'exports', out.outputFiles[0].text)(m, m.exports);
   const cases = [['Sơn nước', 'SN'], ['Tổ ốp lát', 'OL'], ['Tổ sơn', 'SO'], ['Tổ điện nước', 'DN'], ['NCC thang máy', 'TM'], ['Đội Poli (đá mài)', 'PO'], ['Tổ xây – tô', 'XT'], ['Xưởng gỗ DQH', 'GD'], ['Tổ sơn hiệu ứng', 'SHU'], ['', 'L'], [null, 'L']];
   for (const [name, want] of cases) { assert.equal(codeAbbr(name), want, String(name)); assert.equal(m.exports.codeAbbr(name), want, 'app lệch: ' + name); }
-  assert.equal(newDefectCode([], 'SN', '2026-12-10'), 'SN-1012-01');
-  assert.equal(newDefectCode(['SN-1012-01', 'SN-1012-02', 'OL-1012-07', 'SN-0912-09', 'L7K2Q'], 'SN', '2026-12-10'), 'SN-1012-03');
-  assert.equal(m.exports.newDefectCode(['SN-1012-01'], 'SN', '2026-12-10'), 'SN-1012-02');
-  assert.equal(defectCode({ id: 'i-1', code: 'SN-1012-03' }), 'SN-1012-03');
+  assert.equal(newDefectCode([], 'SN', '2026-12-10'), 'SN1012-1');
+  assert.equal(newDefectCode(['SN1012-1', 'SN1012-2', 'OL1012-7', 'SN0912-9', 'L7K2Q'], 'SN', '2026-12-10'), 'SN1012-3');
+  assert.equal(newDefectCode(['SN1012-9', 'SN1012-10'], 'SN', '2026-12-10'), 'SN1012-11');
+  assert.equal(m.exports.newDefectCode(['SN1012-1'], 'SN', '2026-12-10'), 'SN1012-2');
+  assert.equal(defectCode({ id: 'i-1', code: 'SN1012-3' }), 'SN1012-3');
   assert.equal(defectCode({ id: 'i-1' }), defectCode('i-1'));
-  assert.equal(m.exports.defectCode({ id: 'i-1', code: 'SN-1012-03' }), 'SN-1012-03');
-  for (const typed of ['SN-1012-03', 'sn-1012-03', 'sn 1012 03', 'sn101203', 'SN1012-03']) assert.equal(normCode(typed), normCode('SN-1012-03'), typed);
+  assert.equal(m.exports.defectCode({ id: 'i-1', code: 'SN1012-3' }), 'SN1012-3');
+  for (const typed of ['SN1012-3', 'sn1012-3', 'sn 1012 3', 'sn10123', 'SN-1012-3']) assert.equal(normCode(typed), normCode('SN1012-3'), typed);
 });
 
 test('xem lỗi đang mở theo đội, có text đăng nhóm Zalo, không lẫn công trình thiết kế', async () => {
@@ -97,7 +98,7 @@ test('ghi lỗi mới: tự chọn hạng mục theo đội, hỏi lại khi kh�
   assert.equal(r.hang_muc, 'Điện hoàn thiện');
   const added = issuesOf('ct2')[0];
   assert.equal(added.title, 'Ổ cắm lệch tim'); assert.equal(added.status, 'OPEN'); assert.equal(added.source, 'bot');
-  assert.match(r.ma, /^[A-Z0-9]{1,3}-\d{4}-01$/);            // mã có nghĩa: nghề - ngày tháng - thứ tự
+  assert.match(r.ma, /^[A-Z0-9]{1,3}\d{4}-1$/);            // mã có nghĩa: nghề - ngày tháng - thứ tự
   assert.equal(added.code, r.ma); assert.equal(defectCode(added), r.ma);
   const again = await reportFixed({ code: r.ma.toLowerCase().replace(/-/g, ' '), photo_url: 'https://a.example.com/fixed.jpg' });
   assert.equal(again.ma, r.ma, 'gõ mã không gạch, chữ thường vẫn phải tìm ra');

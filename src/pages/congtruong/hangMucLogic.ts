@@ -7,7 +7,7 @@ export type IssueCause = 'tay_nghe' | 'giao_thieu' | 'sai_thu_tu' | 'lam_hu' | '
 /** Lỗi của hạng mục — lưu trong construction_tasks.issues (jsonb). Các trường mới đều tuỳ chọn để đọc được dữ liệu cũ. */
 export interface SiteIssue {
     id: string
-    /** Mã có nghĩa đặt lúc ghi lỗi (VD "SN-1012-03"); lỗi cũ không có → dùng mã tính từ id */
+    /** Mã có nghĩa đặt lúc ghi lỗi (VD "SN1012-3"); lỗi cũ không có → dùng mã tính từ id */
     code?: string | null
     title: string
     description?: string
@@ -239,7 +239,7 @@ export function teamSummary(rows: IssueRow[], today: string): TeamSummary[] {
 }
 
 /**
- * Mã lỗi. Lỗi mới có mã có nghĩa lưu sẵn trong lỗi (issue.code, VD "SN-1012-03" = sơn nước, ngày 10/12, lỗi thứ 3) — in trên ảnh, PDF; thợ nhắn "<mã> xong".
+ * Mã lỗi. Lỗi mới có mã có nghĩa lưu sẵn trong lỗi (issue.code, VD "SN1012-3" = sơn nước, ngày 10/12, lỗi thứ 3) — in trên ảnh, PDF; thợ nhắn "<mã> xong".
  * Lỗi cũ chưa có code: mã ngắn tính từ id (VD "L7K2Q"). Nhận cả issue lẫn id. Giống defectCode() ở lib/core/defects.js.
  */
 export function defectCode(x: string | { id: string; code?: string | null } | null | undefined): string {
@@ -258,12 +258,12 @@ export function codeAbbr(s: string | null | undefined): string {
   if (!words.length) return 'L';
   return (words.length === 1 ? words[0].slice(0, 2) : words.slice(0, 3).map(w => w[0]).join('')) || 'L';
 }
-/** Mã lỗi mới: <nghề>-<ngày tháng>-<thứ tự trong ngày>, VD "SN-1012-03" = lỗi sơn nước thứ 3 ghi ngày 10/12. isoDate dạng YYYY-MM-DD. */
+/** Mã lỗi mới, ngắn: <nghề><ngày tháng>-<thứ tự trong ngày>, VD "SN1012-3" = lỗi sơn nước thứ 3 ghi ngày 10/12. isoDate dạng YYYY-MM-DD. */
 export function newDefectCode(existing: (string | null | undefined)[], abbr: string, isoDate: string): string {
-  const prefix = `${abbr || 'L'}-${String(isoDate).slice(8, 10)}${String(isoDate).slice(5, 7)}-`;
+  const prefix = `${abbr || 'L'}${String(isoDate).slice(8, 10)}${String(isoDate).slice(5, 7)}-`;
   let max = 0;
   for (const c of existing || []) { const s = String(c || ''); if (s.startsWith(prefix)) max = Math.max(max, parseInt(s.slice(prefix.length), 10) || 0); }
-  return prefix + String(max + 1).padStart(2, '0');
+  return prefix + String(max + 1);
 }
 
 // ── MỤC TIÊU TUẦN ─────────────────────────────────────────────────────────────
