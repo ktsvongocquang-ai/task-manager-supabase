@@ -17,6 +17,7 @@ import { clientDue, clientSent, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { VoiceButton } from './VoiceInput'
 import { PhotoViewer } from './PhotoViewer'
+import type { Shot } from './cameraSupport'
 import { appendSpoken } from './voiceText'
 import { useAuthStore } from '../../store/authStore'
 
@@ -73,6 +74,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [pending, setPending] = useState(0)
     const [toast, setToast] = useState('')
     const [quickOpen, setQuickOpen] = useState(false)
+    const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
     const [pendingNote, setPendingNote] = useState(0)
     const engineerId = useAuthStore(s => s.profile?.id) || null
@@ -155,12 +157,10 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         <div className="space-y-3">
             {/* ── HÔM NAY ── */}
             {mode !== 'progress' && <>
+            {/* 2 nút: CHỤP (ghi nhanh + lỗi chung 1 luồng — ảnh nào là lỗi thì gạt "Lỗi" ở màn xem lại) và BÁO CÁO */}
             {canWrite && <div className="grid grid-cols-3 gap-2">
-                <button onClick={() => setQuickOpen(true)} className="py-3.5 rounded-2xl bg-slate-900 text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
-                    <Camera className="w-6 h-6" />Ghi nhanh<span className="text-[10px] font-medium opacity-70 -mt-1">tiến độ, hiện trạng</span>
-                </button>
-                <button onClick={() => setCapture(null)} className="py-3.5 rounded-2xl bg-[#7A1216] text-white text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98]">
-                    <AlertTriangle className="w-6 h-6" />Chụp lỗi<span className="text-[10px] font-medium opacity-80 -mt-1">việc đội phải sửa</span>
+                <button onClick={() => setQuickOpen(true)} className="col-span-2 py-5 rounded-2xl bg-slate-900 text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
+                    <Camera className="w-7 h-7" />Chụp
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
                     <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
@@ -177,10 +177,10 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {pending > 0 && <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
                 <CloudOff className="w-4 h-4 shrink-0" />Đang chờ gửi {pending} lỗi — có sóng app tự gửi, không cần làm gì.
             </div>}
-            <div className="grid grid-cols-2 gap-2">
+            {(overdue > 0 || waiting > 0) && <div className="grid grid-cols-2 gap-2">
                 <TodayTile label="Lỗi quá hạn" value={overdue} tone={overdue ? 'bad' : 'ok'} onClick={() => openLoi({ status: 'overdue' })} />
                 <TodayTile label="Chờ kiểm" value={waiting} tone={waiting ? 'warn' : 'ok'} onClick={() => openLoi({ status: 'waiting' })} />
-            </div>
+            </div>}
             </>}
             {mode === 'progress' && <WeekGoalsCard tasks={tasks} today={today} onOpen={setOpenId} />}
             {mode === 'progress' && onOpenGantt && (
@@ -241,14 +241,15 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
 
             {capture !== undefined && (
                 <CaptureIssue projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} fixedTask={capture}
-                    onClose={() => setCapture(undefined)}
+                    initialShots={issueSeed}
+                    onClose={() => { setCapture(undefined); setIssueSeed(undefined) }}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
             )}
 
             {quickOpen && (
                 <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId}
                     onClose={() => setQuickOpen(false)}
-                    onSwitchToIssue={() => { setQuickOpen(false); setCapture(null) }}
+                    onSwitchToIssue={shots => { setQuickOpen(false); setIssueSeed(shots); setCapture(null) }}
                     onSaved={status => setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu ghi nhanh — xem, sửa ở tab Nhật ký.')} />
             )}
             {reportOpen && (

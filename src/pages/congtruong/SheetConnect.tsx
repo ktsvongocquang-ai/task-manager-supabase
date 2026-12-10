@@ -6,7 +6,16 @@ import { supabase } from '../../services/supabase'
  * KẾT NỐI GOOGLE SHEET TIẾN ĐỘ — Sheet là bản gốc (tên, ngày, % xong); app nhận về và ghi ngược số lỗi của từng hạng mục.
  * Người quản lý chép đoạn mã, dán vào Tiện ích mở rộng → Apps Script của Sheet, chạy 1 lần.
  */
-export const SheetConnect = ({ projectId, linked }: { projectId: string; linked: number }) => {
+export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned }: { projectId: string; linked: number; /** hạng mục cũ không có trong Sheet và không có lỗi */ oldIds?: string[]; onCleaned?: () => void }) => {
+    const [sure, setSure] = useState(false)
+    const clean = async () => {
+        if (!sure) { setSure(true); return }
+        setBusy(true); setMsg('')
+        const { error } = await supabase.from('construction_tasks').delete().in('id', oldIds)
+        setBusy(false); setSure(false)
+        if (error) { setMsg('Không xoá được: ' + error.message); return }
+        setMsg(`Đã xoá ${oldIds.length} hạng mục cũ.`); onCleaned?.()
+    }
     const [open, setOpen] = useState(false)
     const [script, setScript] = useState('')
     const [busy, setBusy] = useState(false)
@@ -46,6 +55,7 @@ export const SheetConnect = ({ projectId, linked }: { projectId: string; linked:
                             <button onClick={copy} className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2"><Copy className="w-4 h-4" />Chép đoạn mã</button>
                             <textarea readOnly value={script} rows={6} className="w-full text-[11px] font-mono border border-slate-200 rounded-lg p-2 bg-slate-50" onFocus={e => e.currentTarget.select()} />
                         </>}
+                    {linked > 0 && oldIds.length > 0 && <button onClick={clean} disabled={busy} className={`w-full py-2.5 rounded-xl text-sm font-semibold border ${sure ? 'bg-rose-600 border-rose-600 text-white' : 'border-rose-200 text-rose-700'}`}>{sure ? 'Bấm lần nữa để xoá hẳn' : `Xoá ${oldIds.length} hạng mục mẫu cũ không có trong Sheet`}</button>}
                     {msg && <p className="text-sm text-slate-700">{msg}</p>}
                 </div>
             </div>}

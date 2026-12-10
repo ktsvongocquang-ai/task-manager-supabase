@@ -21,7 +21,8 @@ interface Props {
     onUnavailable: () => void
     max?: number
     /** 'loi': mỗi ảnh có chữ = 1 lỗi (ảnh trống đi kèm lỗi bên cạnh); 'note': mỗi ảnh 1 ghi chú */
-    mode?: 'loi' | 'note'
+    /** 'mix': 1 nút chụp chung — mỗi ảnh gạt "Lỗi" nếu là việc đội phải sửa */
+    mode?: 'loi' | 'note' | 'mix'
 }
 
 const MAX_W = 1600
@@ -111,10 +112,11 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         try { await navigator.clipboard.writeText(text); setLogMsg('Đã chép nhật ký mic — mở Claude và dán vào.') }
         catch { try { await navigator.share({ text }); setLogMsg('') } catch { setLogMsg('Không chép được — báo Claude.') } }
     }
+    const [bad, setBad] = useState<Record<string, boolean>>({})
     const use = () => {
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
-        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim() })))
+        onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id] })))
     }
     const cancel = () => { voice.cancel(); shots.forEach(s => URL.revokeObjectURL(s.url)); onCancel() }
 
@@ -147,6 +149,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                 <button type="button" onClick={() => toggleTalk(s.id)} className={`flex-1 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${talk?.id === s.id ? 'bg-rose-600 text-white' : 'border border-slate-300 text-slate-800 bg-white'}`}>
                                     <Mic className={`w-4 h-4 ${talk?.id === s.id && voice.on ? 'animate-pulse' : ''}`} />{talk?.id === s.id ? (voice.on ? 'Đang nghe — bấm để dừng' : 'Mic tắt — bấm lại') : 'Nói'}
                                 </button>
+                                {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
                         </div>
@@ -158,7 +161,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     <span className="text-[12px] text-emerald-700">{logMsg}</span>
                     <button type="button" onClick={sendLog} className="text-[12px] text-slate-500 underline">Chép nhật ký mic</button>
                 </div>
-                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : `Tiếp: ${visible.length} ảnh`}</button>
+                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
     )

@@ -62,7 +62,6 @@ const AdminUsers = safeLazy(() => import('./pages/portfolio/admin/AdminUsers').t
 
 const Dashboard = safeLazy(() => import('./pages/dashboard/Dashboard').then(m => ({ default: m.Dashboard })))
 const Projects = safeLazy(() => import('./pages/projects/Projects').then(m => ({ default: m.Projects })))
-const PrototypeBoard = safeLazy(() => import('./pages/projects/PrototypeBoard').then(m => ({ default: m.PrototypeBoard })))
 const Tasks = safeLazy(() => import('./pages/tasks/Tasks').then(m => ({ default: m.Tasks })))
 const Users = safeLazy(() => import('./pages/users/Users').then(m => ({ default: m.Users })))
 const Profile = safeLazy(() => import('./pages/users/Profile').then(m => ({ default: m.Profile })))
@@ -174,7 +173,6 @@ function App() {
             <Route path="gantt" element={<Gantt />} />
             <Route path="kanban" element={<Kanban />} />
             <Route path="projects" element={<Projects />} />
-            <Route path="projects/:id/board" element={<PrototypeBoard />} />
             <Route path="tasks" element={<Tasks />} />
             <Route path="schedule" element={<Schedule />} />
             <Route path="users" element={<Users />} />

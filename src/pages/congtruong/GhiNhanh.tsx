@@ -63,7 +63,8 @@ const Sheet = ({ title, onClose, children, footer, tall }: { title: React.ReactN
 interface QuickProps {
     projectId: string; tasks: SupabaseTask[]; engineerId?: string | null
     onSaved: (status: 'sent' | 'queued') => void
-    onSwitchToIssue: () => void
+    /** Chuyển sang form lỗi; kèm ảnh đã chụp (đã gạt "Lỗi") nếu có */
+    onSwitchToIssue: (shots?: Shot[]) => void
     onClose: () => void
 }
 
@@ -93,6 +94,22 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
     const fromCam = (shots: Shot[]) => {
         setCam(false)
         if (!shots.length) return
+        // Chụp chung: ảnh gạt "Lỗi" → sang form lỗi (chọn đội); ảnh còn lại lưu luôn thành ghi nhanh, không hỏi thêm.
+        const issues = shots.filter(x => x.isIssue)
+        if (issues.length) {
+            const notes = shots.filter(x => !x.isIssue)
+            void (async () => {
+                let st: 'sent' | 'queued' = 'sent'
+                for (const x of notes) {
+                    const r = await saveQuickNote({ id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, projectId, date: today, text: x.text, taskName: task || null, floor: floor || null, tag: null, engineerId: engineerId || null, at: Date.now() }, [x.blob])
+                    if (r.status === 'queued') st = 'queued'
+                    URL.revokeObjectURL(x.url)
+                }
+                if (notes.length) onSaved(st)
+            })()
+            onSwitchToIssue(issues)
+            return
+        }
         // Đã gõ ghi chú chung trước khi chụp → chuyển sang ảnh đầu chưa có chữ, không để mất
         const carry = photos.length === 0 ? text.trim() : ''
         const add = shots.map(x => ({ blob: x.blob, url: x.url, text: x.text }))
@@ -157,7 +174,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
 
     return (
         <>
-        {cam && <InAppCamera title="Ghi nhanh" hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
+        {cam && <InAppCamera mode="mix" title="Chụp" hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <Sheet onClose={close}
             title={<>Ghi nhanh{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
@@ -210,7 +227,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 <Chips values={floorOpts} value={floor} onPick={setFloor} />
             </div>
 
-            <button type="button" onClick={() => { photos.forEach(p => URL.revokeObjectURL(p.url)); onSwitchToIssue() }}
+            <button type="button" onClick={() => { if (photos.length) onSwitchToIssue(photos.map((p, i) => ({ id: `p${i}`, blob: p.blob, url: p.url, text: p.text }))); else onSwitchToIssue() }}
                 className="w-full py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold flex items-center justify-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />Đây là lỗi của đội → Chụp lỗi
             </button>

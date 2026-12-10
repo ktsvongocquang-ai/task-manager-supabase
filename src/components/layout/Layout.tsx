@@ -39,8 +39,6 @@ import { getUnreadNotificationCount, checkScheduledNotifications } from '../../s
 const NotificationsDropdown = lazyComp(() => import('./NotificationsDropdown').then(m => m.NotificationsDropdown))
 const GlobalModals = lazyComp(() => import('../modals/GlobalModals').then(m => m.GlobalModals))
 const GlobalChat = lazyComp(() => import('../chat/GlobalChat').then(m => m.GlobalChat))
-const AdminChatBot = lazyComp(() => import('../chat/AdminChatBot').then(m => m.AdminChatBot))
-const HRAssistantChat = lazyComp(() => import('../chat/HRAssistantChat').then(m => m.HRAssistantChat))
 import { BottomTabBar } from './BottomTabBar'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { PWAInstallPrompt } from './PWAInstallPrompt'
@@ -87,7 +85,6 @@ export const Layout = () => {
     const [unreadNotifCount, setUnreadNotifCount] = useState(0) // Added state for unread notification count
     const [isLauncherOpen, setIsLauncherOpen] = useState(false) // Added Fullscreen Launcher state
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false) // Added Mobile Sidebar state
-    const [isChatBotOpen, setIsChatBotOpen] = useState(false) // Added AI Assistant state
     const [isBotSettingsOpen, setIsBotSettingsOpen] = useState(false) // Zalo/Telegram bot settings
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false) // Header "More" actions menu
     
@@ -456,18 +453,6 @@ export const Layout = () => {
                                 </div>
                             </button>
                             
-                            {/* AI Assistant Button - only reachable when sidebar is expanded (hover/mobile) */}
-                            <button
-                                onClick={() => setIsChatBotOpen(!isChatBotOpen)}
-                                className={`flex lg:hidden lg:group-hover/side:flex w-9 h-9 rounded-xl items-center justify-center transition-all duration-300 border shrink-0 ${
-                                    isChatBotOpen
-                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/20 active:scale-95'
-                                        : 'bg-white text-indigo-600 border-indigo-100 hover:bg-indigo-50 hover:text-indigo-700 shadow-sm active:scale-95'
-                                }`}
-                                title="Trợ lý AI"
-                            >
-                                <Bot size={18} className={isChatBotOpen ? '' : 'animate-pulse'} />
-                            </button>
                         </div>
                         {/* Secondary actions - overlay flyout, only when hovering the avatar card itself (not the whole sidebar) so it never blocks nav items below; normal inline block on mobile */}
                         <div className="lg:hidden lg:group-hover/profile:block lg:absolute lg:top-full lg:inset-x-0 lg:mt-2 lg:bg-white lg:rounded-xl lg:border lg:border-border-main lg:shadow-xl lg:p-3 lg:z-10">
@@ -837,27 +822,6 @@ export const Layout = () => {
             )}
 
             {/* Global Modals Wrapper */}
-            {/* Admin AI Chatbot */}
-            {profile?.role?.trim() === 'Admin' && (
-                <AdminChatBot
-                    userRole={profile?.role}
-                    userName={profile?.full_name}
-                    controlledIsOpen={isChatBotOpen}
-                    onClose={() => setIsChatBotOpen(false)}
-                />
-            )}
-
-            {/* HR AI Chatbot */}
-            {profile?.role?.trim() !== 'Admin' && (
-                <HRAssistantChat
-                    userId={profile?.id}
-                    userRole={profile?.role}
-                    userName={profile?.full_name}
-                    controlledIsOpen={isChatBotOpen}
-                    onClose={() => setIsChatBotOpen(false)}
-                />
-            )}
-
             <GlobalModals
                 isProjectModalOpen={isGlobalAddProjectOpen}
                 isTaskModalOpen={isGlobalAddTaskOpen}

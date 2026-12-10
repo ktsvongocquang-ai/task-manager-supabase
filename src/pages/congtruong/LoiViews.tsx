@@ -83,6 +83,8 @@ interface CaptureProps {
     onClose: () => void
     projectName?: string
     authorName?: string
+    /** Ảnh + lời nói đã chụp sẵn ở màn chụp chung → vào thẳng form, không mở lại máy ảnh */
+    initialShots?: Shot[]
 }
 
 type LocalPhoto = { blob: Blob; url: string; text?: string }
@@ -91,11 +93,11 @@ let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
 type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 
-export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose }: CaptureProps) => {
+export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, initialShots }: CaptureProps) => {
     const today = todayLocal()
     const opts = useIssueOptions(tasks)
     const last = useMemo(() => readLast(projectId), [projectId])
-    const [photos, setPhotos] = useState<LocalPhoto[]>([])
+    const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text })))
     const [busyPhoto, setBusyPhoto] = useState(false)
     const [floor, setFloor] = useState(last.floor || '')
     const [area, setArea] = useState(last.area || '')
@@ -117,8 +119,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const camRef = useRef<HTMLInputElement>(null)
     const titleRef = useRef<HTMLTextAreaElement>(null)
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
-    const [cam, setCam] = useState(() => !camBroken && canUseInAppCamera())
-    useEffect(() => { if (camBroken || !canUseInAppCamera()) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
+    const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
+    useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
     const openCam = () => { if (!camBroken && canUseInAppCamera()) setCam(true); else try { camRef.current?.click() } catch { /* bỏ qua */ } }
     const fromCam = (shots: Shot[]) => {
         setCam(false)

@@ -1,4 +1,4 @@
-export interface Shot { id: string; blob: Blob; url: string; text: string }
+export interface Shot { id: string; blob: Blob; url: string; text: string; /** người dùng gạt "Lỗi" ở màn xem lại (chế độ chụp chung) */ isIssue?: boolean }
 
 /** Mở được camera ngay trong app không (cần HTTPS + trình duyệt hỗ trợ). */
 export const canUseInAppCamera = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof window !== 'undefined' && window.isSecureContext

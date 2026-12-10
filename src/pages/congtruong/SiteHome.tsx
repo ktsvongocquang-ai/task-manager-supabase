@@ -6,13 +6,7 @@ import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Hom
 import { useAuthStore } from '../../store/authStore'
 import { useSiteData } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
-const ProjectManagementAIModule = lazyComp(() => import('../construction/ProjectManagement').then(m => m.ProjectManagementAIModule))
-const ImportQuotationModal = lazyComp(() => import('../construction/ImportQuotationModal').then(m => m.ImportQuotationModal))
-const SuggestedFlowWizard = lazyComp(() => import('../construction/SuggestedFlowWizard').then(m => m.SuggestedFlowWizard))
 const EditProjectMembersModal = lazyComp(() => import('./EditProjectMembersModal').then(m => m.EditProjectMembersModal))
-const DiaryTab = lazyComp(() => import('./DiaryTab').then(m => m.DiaryTab))
-const AcceptanceTab = lazyComp(() => import('./AcceptanceTab').then(m => m.AcceptanceTab))
-const RemindersTab = lazyComp(() => import('./RemindersTab').then(m => m.RemindersTab))
 import { HangMucTab } from './HangMucTab'
 // Hồ sơ thiết kế (bản vẽ, ghim lỗi) vẫn ở app sdqh — mở bằng liên kết ngoài.
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
@@ -625,7 +619,9 @@ export const SiteHome = () => {
 
                     {tab === 'progress' && lean && !ganttOpen && (
                         <div className="mt-3 space-y-2">
-                            {canManage && <div className="flex justify-end"><SheetConnect projectId={selectedProjectId} linked={sheetLinked} /></div>}
+                            {canManage && <div className="flex justify-end"><SheetConnect projectId={selectedProjectId} linked={sheetLinked}
+                                oldIds={sheetLinked ? tasks.filter(t => !(t.tags || []).includes('sheet') && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
+                                onCleaned={() => loadProjectDetails(selectedProjectId)} /></div>}
                             <HangMucTab
                                 projectId={selectedProjectId}
                                 projectName={selectedProject?.name}
@@ -635,7 +631,7 @@ export const SiteHome = () => {
                                 canSeeMoney={canManage}
                                 onRefreshTask={refreshTask}
                                 mode="progress"
-                                onOpenGantt={canManage && !sheetLinked ? () => setGanttOpen(true) : undefined}
+                                onOpenGantt={undefined}
                             />
                         </div>
                     )}
@@ -646,154 +642,6 @@ export const SiteHome = () => {
                         </div>
                     )}
 
-                    {tab === 'progress' && (!lean || ganttOpen) && (
-                        <div className="bg-white rounded-2xl overflow-hidden">
-                            {lean && <div className="px-3 pt-3"><button onClick={() => setGanttOpen(false)} className="text-sm font-semibold text-slate-700">← Danh sách hạng mục</button></div>}
-                            {canManage && (
-                                <div className="flex justify-end px-3 pt-3">
-                                    <button onClick={() => setShowSuggestedFlow(true)} className="text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-lg">
-                                        Tạo tiến độ theo flow đề xuất
-                                    </button>
-                                </div>
-                            )}
-                            <ProjectManagementAIModule
-                                key={ganttRefreshKey}
-                                projectId={selectedProjectId}
-                                readOnly={!canManage}
-                                onOpenImport={() => setShowImportModal(true)}
-                            />
-                        </div>
-                    )}
-                    {tab === 'diary' && !lean && (
-                        <div>
-                            <div className="flex p-1 bg-slate-100 rounded-full mb-3">
-                                <button onClick={() => setDiaryScope('project')}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${diaryScope === 'project' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-                                    Dự án này
-                                </button>
-                                <button onClick={() => { setDiaryScope('all'); loadAllDiaryLogs() }}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${diaryScope === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-                                    Tất cả dự án
-                                </button>
-                            </div>
-
-                            {diaryScope === 'all' ? (
-                                <div className="space-y-2">
-                                    {loadingAllDiary && <p className="text-sm text-slate-500 text-center py-6">Đang tải...</p>}
-                                    {!loadingAllDiary && allDiaryLogs.length === 0 && (
-                                        <p className="text-sm text-slate-500 text-center py-6">Chưa có nhật ký nào.</p>
-                                    )}
-                                    {!loadingAllDiary && allDiaryLogs.map(l => (
-                                        <button key={l.id} onClick={() => {
-                                            setSelectedProjectId(l.projectId)
-                                            setDiaryScope('project')
-                                            openDiaryList()
-                                        }}
-                                            className="w-full text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 transition-colors">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="text-sm font-bold text-slate-800 truncate">{l.projectName}</span>
-                                                <span className="text-[11px] text-slate-400 shrink-0">{new Date(l.date).toLocaleDateString('vi-VN')}</span>
-                                            </div>
-                                            <div className="flex items-center gap-1.5 mt-0.5">
-                                                {l.isIssue && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full shrink-0">Sự cố</span>}
-                                                <span className="text-xs text-slate-600 truncate">{l.workItem || '—'}</span>
-                                            </div>
-                                        </button>
-                                    ))}
-                                </div>
-                            ) : (
-                                <DiaryTab
-                                    key={diaryFormKey}
-                                    projectId={selectedProjectId}
-                                    logs={logs}
-                                    dailyLogItems={dailyLogItems}
-                                    tasks={tasks}
-                                    acceptances={acceptances}
-                                    onOpenAcceptance={() => setTab('acceptance')}
-                                    projectName={selectedProject?.name}
-                                    projectCode={selectedProject?.project_code}
-                                    engineerId={profile?.id}
-                                    engineerName={profile?.full_name}
-                                    canWrite={!!profile}
-                                    onSubmit={submitDailyLog}
-                                    onUpdate={updateDailyLog}
-                                    onDelete={deleteDailyLog}
-                                    onSaveItems={saveDailyLogItems}
-                                    onDeleteItems={deleteDailyLogItemsForLog}
-                                    initialMode={diaryInitialMode}
-                                    initialEditLogId={diaryEditLogId}
-                                />
-                            )}
-                        </div>
-                    )}
-                    {tab === 'acceptance' && (
-                        <AcceptanceTab
-                            projectId={selectedProjectId}
-                            projectName={selectedProject?.name}
-                            acceptances={acceptances}
-                            acceptanceItems={acceptanceItems}
-                            canWrite={canManage}
-                            createdBy={profile?.id}
-                            onCreate={createAcceptance}
-                            onSetItemResult={updateAcceptanceItemResult}
-                            onUpdateStatus={updateAcceptanceStatus}
-                            onDelete={deleteAcceptance}
-                            tasks={tasks}
-                        />
-                    )}
-                    {tab === 'reminders' && (
-                        <div>
-                            <div className="flex p-1 bg-slate-100 rounded-full mb-3">
-                                <button onClick={() => setRemindersScope('project')}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${remindersScope === 'project' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-                                    Dự án này
-                                </button>
-                                <button onClick={() => { setRemindersScope('all'); loadAllReminders() }}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${remindersScope === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-                                    Tất cả dự án
-                                </button>
-                            </div>
-
-                            {remindersScope === 'all' ? (
-                                <div className="space-y-2">
-                                    {loadingAllReminders && <p className="text-sm text-slate-500 text-center py-6">Đang tải...</p>}
-                                    {!loadingAllReminders && allReminders.length === 0 && (
-                                        <p className="text-sm text-slate-500 text-center py-6">Chưa có nhắc việc nào.</p>
-                                    )}
-                                    {!loadingAllReminders && allReminders.map(r => (
-                                        <button key={r.id} onClick={() => {
-                                            setSelectedProjectId(r.projectId)
-                                            setRemindersScope('project')
-                                            setTab('reminders')
-                                        }}
-                                            className="w-full text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 transition-colors">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="text-sm font-bold text-slate-800 truncate">{r.projectName}</span>
-                                                {r.dueDate && <span className="text-[11px] text-slate-400 shrink-0">Hạn: {new Date(r.dueDate).toLocaleDateString('vi-VN')}</span>}
-                                            </div>
-                                            <p className={`text-xs mt-0.5 ${r.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-700'}`}>{r.title}</p>
-                                            <div className="flex items-center gap-1.5 mt-1">
-                                                {r.status === 'done' && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full shrink-0">Đã xong</span>}
-                                                {r.assigneeName && <span className="text-[11px] text-slate-500">👤 {r.assigneeName}</span>}
-                                            </div>
-                                        </button>
-                                    ))}
-                                </div>
-                            ) : (
-                                <RemindersTab
-                                    projectId={selectedProjectId}
-                                    reminders={reminders}
-                                    profiles={reminderAssignees}
-                                    canWrite={!!profile}
-                                    createdBy={profile?.id}
-                                    onCreate={createReminder}
-                                    onToggleStatus={toggleReminderStatus}
-                                    onUpdate={updateReminder}
-                                    onDelete={deleteReminder}
-                                />
-                            )}
-                        </div>
-                    )}
                 </>
             )}
 
@@ -816,36 +664,6 @@ export const SiteHome = () => {
                 />
             )}
 
-            {selectedProjectId && (
-                <ImportQuotationModal
-                    isOpen={showImportModal}
-                    onClose={() => setShowImportModal(false)}
-                    onGenerate={async (generatedTasks) => {
-                        const ok = await replaceTimelineTasks(selectedProjectId, generatedTasks, selectedProject?.start_date)
-                        if (ok) {
-                            setGanttRefreshKey(k => k + 1)
-                        } else {
-                            alert('Lỗi khi lưu timeline vào CSDL.')
-                        }
-                    }}
-                />
-            )}
-
-            {selectedProjectId && (
-                <SuggestedFlowWizard
-                    isOpen={showSuggestedFlow}
-                    onClose={() => setShowSuggestedFlow(false)}
-                    projectType={selectedProject?.project_type}
-                    onGenerate={async (generatedTasks, startDate) => {
-                        const ok = await createTimelineTasks(selectedProjectId, generatedTasks, startDate)
-                        if (ok) {
-                            setGanttRefreshKey(k => k + 1)
-                        } else {
-                            alert('Lỗi khi lưu timeline vào CSDL.')
-                        }
-                    }}
-                />
-            )}
 
             {/* Chọn "Chụp ảnh" hoặc "Ghi chú" — gộp chung 1 nút quick-action */}
             {showPhotoNoteMenu && (
