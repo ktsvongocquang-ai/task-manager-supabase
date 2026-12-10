@@ -1,4 +1,5 @@
 import { useProjectTeams } from './projectTeams'
+import { authFetch } from '../../services/authFetch'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, Download, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
@@ -564,7 +565,7 @@ export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpe
         setLinkBusy(true); setMsg('')
         try {
             const { data } = await supabase.auth.getSession()
-            const res = await fetch(`/api/v1/loi/link?project=${projectId}${f.team ? '&team=' + encodeURIComponent(f.team) : ''}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
+            const res = await authFetch(`/api/v1/loi/link?project=${projectId}${f.team ? '&team=' + encodeURIComponent(f.team) : ''}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
             const j = await res.json().catch(() => ({}))
             if (!res.ok || !j.url) throw new Error(j.error || 'Không tạo được link')
             const text = `${projectName} — lỗi cần sửa${f.team ? ' (' + f.team + ')' : ''}. Xem ảnh và tình trạng mới nhất:`

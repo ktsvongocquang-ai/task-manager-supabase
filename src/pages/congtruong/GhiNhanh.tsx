@@ -1,4 +1,5 @@
 import { useProjectTeams } from './projectTeams'
+import { authFetch } from '../../services/authFetch'
 import { saveDiaryRow, saveTaskFields } from './writeQueue'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stampImage } from './stampPhoto'
@@ -435,7 +436,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         if (session !== 'ca_ngay') {
             markClientSent(projectId, today, session)
             // Báo máy chủ để lịch nhắc Zalo không nhắc buổi này nữa
-            void supabase.auth.getSession().then(({ data }) => fetch('/api/v1/report/client-sent', {
+            void supabase.auth.getSession().then(({ data }) => authFetch('/api/v1/report/client-sent', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` },
                 body: JSON.stringify({ projectId, session }),
             })).catch(() => { /* mất sóng: bỏ qua, chỉ bị nhắc thừa 1 lần */ })

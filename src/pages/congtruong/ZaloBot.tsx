@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { authFetch } from '../../services/authFetch'
 import { supabase } from '../../services/supabase'
 
 /** /bot-zalo — trạng thái bot Zalo chạy trên máy chủ công ty + mã QR để đăng nhập. Mã tự đổi khi hết hạn. */
@@ -11,7 +12,7 @@ export const ZaloBot = () => {
         const load = async () => {
             try {
                 const { data } = await supabase.auth.getSession()
-                const r = await fetch('/api/v1/bot/zalo-state', { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` }, cache: 'no-store' })
+                const r = await authFetch('/api/v1/bot/zalo-state', { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` }, cache: 'no-store' })
                 const j = await r.json().catch(() => ({}))
                 if (!r.ok) throw new Error(j.error || 'Không tải được')
                 if (!dead) { setSt(j); setErr('') }

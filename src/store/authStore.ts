@@ -148,7 +148,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     signOut: async () => {
         try { localStorage.removeItem(PROFILE_CACHE) } catch { /* ignore */ }
         void cacheClear()
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })   // chỉ đăng xuất máy này — không đá các máy khác dùng chung tài khoản
         set({ user: null, profile: null, systemPermissions: null })
     },
 

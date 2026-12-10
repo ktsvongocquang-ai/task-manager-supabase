@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { authFetch } from '../../services/authFetch'
 import { supabase } from '../../services/supabase'
 
 /** /bao-cao-toi — báo cáo tối cho Admin: xem ngay trong app, bấm 1 nút để gửi về Zalo/Telegram của mình. */
@@ -10,7 +11,7 @@ export const CeoBrief = () => {
 
     const call = async (method: 'GET' | 'POST', all = false) => {
         const { data } = await supabase.auth.getSession()
-        const r = await fetch('/api/v1/report/ceo-brief' + (all ? '?all=1' : ''), { method, headers: { Authorization: `Bearer ${data.session?.access_token || ''}` }, cache: 'no-store' })
+        const r = await authFetch('/api/v1/report/ceo-brief' + (all ? '?all=1' : ''), { method, headers: { Authorization: `Bearer ${data.session?.access_token || ''}` }, cache: 'no-store' })
         const j = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(j.error || 'Không tải được báo cáo')
         return j as { text: string; gui?: { ok: boolean; kenh?: string; ly_do?: string; toi?: string[] } }

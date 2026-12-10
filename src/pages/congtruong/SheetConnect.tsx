@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { authFetch } from '../../services/authFetch'
 import { Copy, ExternalLink, Loader2, Sheet as SheetIcon, X } from 'lucide-react'
 import { isSheetUrl } from './sheetLink'
 import { supabase } from '../../services/supabase'
@@ -35,7 +36,7 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetU
         setOpen(true); setBusy(true); setMsg('')
         try {
             const { data } = await supabase.auth.getSession()
-            const res = await fetch(`/api/v1/sheet/script?project=${projectId}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
+            const res = await authFetch(`/api/v1/sheet/script?project=${projectId}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } })
             const j = await res.json().catch(() => ({}))
             if (!res.ok) throw new Error(j.error || 'Không lấy được đoạn mã')
             setScript(j.script)

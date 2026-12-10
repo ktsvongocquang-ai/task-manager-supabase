@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { authFetch } from '../../services/authFetch'
 import { supabase } from '../../services/supabase'
 
 /** Link Google Sheet tiến độ của công trình — để bấm 1 cái nhảy sang Sheet xem timeline/Gantt. Nhớ tạm trên máy để mở app là có nút ngay. */
@@ -17,7 +18,7 @@ export function useSheetLink(projectId: string) {
         let off = false
         ;(async () => {
             try {
-                const res = await fetch(`/api/v1/sheet/link?project=${projectId}`, { headers: await auth() })
+                const res = await authFetch(`/api/v1/sheet/link?project=${projectId}`, { headers: await auth() })
                 if (!res.ok) return
                 const j = await res.json()
                 if (off) return
@@ -27,7 +28,7 @@ export function useSheetLink(projectId: string) {
         return () => { off = true }
     }, [projectId])
     const save = useCallback(async (next: string) => {
-        const res = await fetch('/api/v1/sheet/link', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await auth()) }, body: JSON.stringify({ project: projectId, url: next.trim() }) })
+        const res = await authFetch('/api/v1/sheet/link', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await auth()) }, body: JSON.stringify({ project: projectId, url: next.trim() }) })
         const j = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(j.error || 'Không lưu được link')
         setUrl(j.url || ''); keep(projectId, j.url || '')

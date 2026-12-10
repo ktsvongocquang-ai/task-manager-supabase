@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { authFetch } from '../../services/authFetch'
 import { Bot, FileText, Loader2, Send, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 
@@ -25,7 +26,7 @@ export const SiteAssistant = ({ onClose }: { onClose: () => void }) => {
         setList(l => [...l, { me: true, text: shown || t }])
         try {
             const { data } = await supabase.auth.getSession()
-            const r = await fetch('/api/v1/chat/ask', {
+            const r = await authFetch('/api/v1/chat/ask', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` },
                 body: JSON.stringify({ text: t }),
             })
