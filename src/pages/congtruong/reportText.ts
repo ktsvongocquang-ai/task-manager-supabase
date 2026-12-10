@@ -126,7 +126,7 @@ export function zaloReport(p: { day: string; session: Session; items: { text: st
     ].join('\n')
 }
 
-const issueLine = (r: IssueRowLike) => `• ${defectCode(r.issue.id)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
+const issueLine = (r: IssueRowLike) => `• ${defectCode(r.issue)} ${r.issue.title || 'Lỗi chưa mô tả'}${locationOf(r.issue) ? ' — ' + locationOf(r.issue) : ''}${r.team ? ' — ' + r.team : ''}`
 
 export const newToday = (rows: IssueRowLike[], day = todayLocal()) => rows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === day)
 export const waitingCheck = (rows: IssueRowLike[]) => rows.filter(r => r.issue.status === 'FIXING')

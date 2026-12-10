@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSync } from 'esbuild';
 import { _setDbForTest } from '../../lib/core/db.js';
-import { defectCode, normCode, listDefects, reportFixed, reopenDefect, addDefect, keepPhoto } from '../../lib/core/defects.js';
+import { defectCode, normCode, codeAbbr, newDefectCode, listDefects, reportFixed, reopenDefect, addDefect, keepPhoto } from '../../lib/core/defects.js';
 import { callTool, TOOLS } from '../../lib/core/mcp.js';
 import { todayVN } from '../../lib/core/text.js';
 import { fakeDb, seed, PR, P } from './fake-db.mjs';
@@ -47,6 +47,20 @@ test('mã lỗi: cố định, dạng L + 4 ký tự, app và server ra cùng m�
   assert.equal(normCode(defectCode('i-1').slice(1)), defectCode('i-1'));
 });
 
+test('mã lỗi có nghĩa: nghề - ngày tháng - thứ tự; app và server ra cùng mã; gõ kiểu nào cũng khớp', () => {
+  const out = buildSync({ entryPoints: ['src/pages/congtruong/hangMucLogic.ts'], bundle: true, write: false, format: 'cjs', platform: 'node' });
+  const m = { exports: {} }; new Function('module', 'exports', out.outputFiles[0].text)(m, m.exports);
+  const cases = [['Sơn nước', 'SN'], ['Tổ ốp lát', 'OL'], ['Tổ sơn', 'SO'], ['Tổ điện nước', 'DN'], ['NCC thang máy', 'TM'], ['Đội Poli (đá mài)', 'PO'], ['Tổ xây – tô', 'XT'], ['Xưởng gỗ DQH', 'GD'], ['Tổ sơn hiệu ứng', 'SHU'], ['', 'L'], [null, 'L']];
+  for (const [name, want] of cases) { assert.equal(codeAbbr(name), want, String(name)); assert.equal(m.exports.codeAbbr(name), want, 'app lệch: ' + name); }
+  assert.equal(newDefectCode([], 'SN', '2026-12-10'), 'SN-1012-01');
+  assert.equal(newDefectCode(['SN-1012-01', 'SN-1012-02', 'OL-1012-07', 'SN-0912-09', 'L7K2Q'], 'SN', '2026-12-10'), 'SN-1012-03');
+  assert.equal(m.exports.newDefectCode(['SN-1012-01'], 'SN', '2026-12-10'), 'SN-1012-02');
+  assert.equal(defectCode({ id: 'i-1', code: 'SN-1012-03' }), 'SN-1012-03');
+  assert.equal(defectCode({ id: 'i-1' }), defectCode('i-1'));
+  assert.equal(m.exports.defectCode({ id: 'i-1', code: 'SN-1012-03' }), 'SN-1012-03');
+  for (const typed of ['SN-1012-03', 'sn-1012-03', 'sn 1012 03', 'sn101203', 'SN1012-03']) assert.equal(normCode(typed), normCode('SN-1012-03'), typed);
+});
+
 test('xem lỗi đang mở theo đội, có text đăng nhóm Zalo, không lẫn công trình thiết kế', async () => {
   const r = await listDefects({ team: 'tổ sơn' });
   assert.deepEqual(r.items.map(i => i.ma).sort(), [defectCode('i-1'), defectCode('i-2')].sort());
@@ -83,7 +97,10 @@ test('ghi lỗi mới: tự chọn hạng mục theo đội, hỏi lại khi kh�
   assert.equal(r.hang_muc, 'Điện hoàn thiện');
   const added = issuesOf('ct2')[0];
   assert.equal(added.title, 'Ổ cắm lệch tim'); assert.equal(added.status, 'OPEN'); assert.equal(added.source, 'bot');
-  assert.equal(defectCode(added.id), r.ma);
+  assert.match(r.ma, /^[A-Z0-9]{1,3}-\d{4}-01$/);            // mã có nghĩa: nghề - ngày tháng - thứ tự
+  assert.equal(added.code, r.ma); assert.equal(defectCode(added), r.ma);
+  const again = await reportFixed({ code: r.ma.toLowerCase().replace(/-/g, ' '), photo_url: 'https://a.example.com/fixed.jpg' });
+  assert.equal(again.ma, r.ma, 'gõ mã không gạch, chữ thường vẫn phải tìm ra');
   assert.ok(added.dueDate > today);
   await assert.rejects(addDefect({ project: 'Sunrise', title: 'x', photo_url: 'https://a.example.com/b.jpg', team: 'Tổ đá' }), e => e.status === 409);
   await assert.rejects(addDefect({ project: 'Sunrise', title: 'x' }), /ảnh/);

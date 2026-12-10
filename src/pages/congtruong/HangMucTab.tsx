@@ -162,7 +162,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         const issues = issueRows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === today).map(r => {
             const ph = beforePhotos(r.issue)
             return { key: 'i' + r.issue.id, at: r.issue.createdAt || '', time: hm(r.issue.createdAt), issue: true, taskId: r.task.id, thumb: ph[0] || '', n: ph.length,
-                text: r.issue.title || 'Lỗi chưa mô tả', sub: [defectCode(r.issue.id), r.team, locationOf(r.issue)].filter(Boolean).join(' · ') }
+                text: r.issue.title || 'Lỗi chưa mô tả', sub: [defectCode(r.issue), r.team, locationOf(r.issue)].filter(Boolean).join(' · ') }
         })
         return [...notes, ...issues].sort((a, b) => String(b.at).localeCompare(String(a.at)))
     }, [dayLogs, issueRows, today])
@@ -578,11 +578,11 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                     <div key={i.id} className={`bg-white rounded-xl border p-3 ${i.status === 'RESOLVED' ? 'border-slate-200 opacity-70' : overdue ? 'border-rose-300' : isWaitingCheck(i) ? 'border-amber-300' : 'border-slate-200'}`}>
                                         <div className="flex gap-3">
                                             <div className="flex gap-1.5 shrink-0">
-                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i.id)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · '), issue: i })} />
-                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i.id)} · sau khi sửa`, caption: i.title || '' })} />
+                                                <Thumb url={beforePhotos(i)[0]} more={beforePhotos(i).length - 1} label="Trước" onOpen={() => setViewer({ urls: beforePhotos(i), title: `${defectCode(i)} · ảnh lỗi`, caption: [i.title, locationOf(i), i.team].filter(Boolean).join(' · '), issue: i })} />
+                                                <Thumb url={i.photoAfter || undefined} label="Sau" onOpen={() => i.photoAfter && setViewer({ urls: [i.photoAfter], title: `${defectCode(i)} · sau khi sửa`, caption: i.title || '' })} />
                                             </div>
                                             <div className={`flex-1 min-w-0 ${canWrite ? 'cursor-pointer' : ''}`} onClick={() => canWrite && editId !== i.id && startEdit(i)}>
-                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i.id)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
+                                                <div className={`text-sm font-semibold ${i.title ? 'text-slate-900' : 'text-rose-600'}`}><span className="mr-1.5 text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5 align-middle">{defectCode(i)}</span>{i.title || 'Lỗi chưa mô tả — chạm để ghi'}{i.severity === 'HIGH' && <span className="ml-1.5 text-[11px] font-bold text-rose-600">NẶNG</span>}</div>
                                                 {locationOf(i) && <div className="text-[12px] font-medium text-[#7A1216]">{locationOf(i)}</div>}
                                                 <div className="text-[12px] text-slate-500 mt-0.5">
                                                     {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}

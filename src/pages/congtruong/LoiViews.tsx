@@ -5,7 +5,7 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
 import {
-    CAUSES, DEFAULT_FLOORS, defectCode, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
+    CAUSES, DEFAULT_FLOORS, codeAbbr, defectCode, newDefectCode, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
     locationOf, teamSummary, todayLocal,
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
@@ -101,6 +101,7 @@ type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, initialShots }: CaptureProps) => {
     const today = todayLocal()
     const opts = useIssueOptions(tasks)
+    const { all: allTeams } = useProjectTeams(projectId)
     const last = useMemo(() => readLast(projectId), [projectId])
     const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName })))
     const [busyPhoto, setBusyPhoto] = useState(false)
@@ -141,7 +142,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         try {
             const files: File[] = []
             for (const b of todo) {
-                const i = b.issue, code = defectCode(i.id)
+                const i = b.issue, code = defectCode(i)
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
                 // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: ngày giờ chụp (dd/mm/yyyy hh:mm, đặt đầu dòng để không bao giờ bị cắt) · công trình · vị trí. Không ghi hạn.
@@ -242,6 +243,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         let nextBatch = [...batch]
         let status: 'sent' | 'queued' = 'sent'
         let lastTaskId = ''
+        // Mã có nghĩa cho từng lỗi: nghề của đội (theo danh bạ, không có thì theo tên đội) - ngày tháng - thứ tự trong ngày ở công trình này
+        const codes = allIssues(tasks).map(r => defectCode(r.issue))
         const made = new Map<string, { id: string; name: string }>()      // hạng mục gõ tay vừa tạo trong đợt này
         for (const g of groups) {
             let gTask: { id: string; name: string } | null = (g.taskId && tasks.find(t => t.id === g.taskId)) || null
@@ -258,8 +261,11 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             }
             if (!gTask) gTask = task
             if (!gTask) { setSaving(false); setBatch(nextBatch); setErr('Chọn hạng mục của lỗi.'); return }
+            const gTeam = (g.team || team).trim()
+            const trade = allTeams.find(x => fold(x.name) === fold(gTeam))?.trade || ''
+            const code = newDefectCode(codes, codeAbbr(trade || gTeam), today); codes.push(code)
             const issue: SiteIssue = {
-                id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, code,
                 title: titleOf(g), status: 'OPEN', severity, createdAt: new Date().toISOString(),
                 dueDate: due || null, team: (g.team || team).trim(), cause: cause || null,
                 floor: floor.trim() || null, area: area.trim() || null,
@@ -314,7 +320,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 <div className="max-h-[40vh] overflow-y-auto space-y-1.5">
                     {batch.map(b => <div key={b.issue.id} className="flex items-center gap-2 text-sm">
                         {b.urls[0] && <img src={b.urls[0]} alt="" className="w-10 h-10 rounded object-cover shrink-0" />}
-                        <span className="text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5">{defectCode(b.issue.id)}</span>
+                        <span className="text-[11px] font-bold text-white bg-[#7A1216] rounded px-1.5 py-0.5">{defectCode(b.issue)}</span>
                         <span className="flex-1 min-w-0 truncate text-slate-800">{b.issue.title}</span>
                         {b.urls.length > 1 && <span className="text-[11px] text-slate-500">{b.urls.length} ảnh</span>}
                     </div>)}
@@ -648,7 +654,7 @@ export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpe
                                     {overdue && <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white">Quá hạn</span>}
                                 </div>
                                 <div className="p-2">
-                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2"><span className="mr-1 text-[10px] font-bold text-white bg-[#7A1216] rounded px-1 py-0.5 align-middle">{defectCode(issue.id)}</span>{issue.title || task.name}</div>
+                                    <div className="text-[13px] font-semibold text-slate-900 line-clamp-2"><span className="mr-1 text-[10px] font-bold text-white bg-[#7A1216] rounded px-1 py-0.5 align-middle">{defectCode(issue)}</span>{issue.title || task.name}</div>
                                     {locationOf(issue) && <div className="text-[12px] text-[#7A1216] font-medium truncate">{locationOf(issue)}</div>}
                                     <div className="text-[11px] text-slate-500 truncate">{team} · {task.name}</div>
                                 </div>

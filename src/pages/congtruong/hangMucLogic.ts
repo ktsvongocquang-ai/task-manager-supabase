@@ -7,6 +7,8 @@ export type IssueCause = 'tay_nghe' | 'giao_thieu' | 'sai_thu_tu' | 'lam_hu' | '
 /** Lỗi của hạng mục — lưu trong construction_tasks.issues (jsonb). Các trường mới đều tuỳ chọn để đọc được dữ liệu cũ. */
 export interface SiteIssue {
     id: string
+    /** Mã có nghĩa đặt lúc ghi lỗi (VD "SN-1012-03"); lỗi cũ không có → dùng mã tính từ id */
+    code?: string | null
     title: string
     description?: string
     status: IssueStatus
@@ -197,7 +199,7 @@ export function filterIssues(rows: IssueRow[], f: IssueFilter): IssueRow[] {
             : f.status === 'waiting' ? isWaitingCheck(r.issue)
             : f.status === 'overdue' ? r.issue.status !== 'RESOLVED' && !!r.issue.dueDate && r.issue.dueDate < (f.today || todayLocal())
             : r.issue.status !== 'RESOLVED') &&
-        (!q || fold([r.issue.title, r.issue.area, r.issue.floor, r.task.name, r.team, defectCode(r.issue.id)].join(' ')).includes(q)))
+        (!q || fold([r.issue.title, r.issue.area, r.issue.floor, r.task.name, r.team, defectCode(r.issue)].join(' ')).includes(q)))
         .sort((a, b) => Number(a.issue.status === 'RESOLVED') - Number(b.issue.status === 'RESOLVED')
             || String(a.issue.dueDate || '9999').localeCompare(String(b.issue.dueDate || '9999'))
             || String(b.issue.createdAt).localeCompare(String(a.issue.createdAt)))
@@ -236,11 +238,32 @@ export function teamSummary(rows: IssueRow[], today: string): TeamSummary[] {
     return [...m.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open || a.team.localeCompare(b.team))
 }
 
-/** Mã lỗi ngắn, cố định theo id (VD "L7K2Q"): in trên PDF, thợ nhắn "<mã> xong" trong nhóm Zalo. Giống defectCode() ở lib/core/defects.js. */
-export function defectCode(id: string): string {
+/**
+ * Mã lỗi. Lỗi mới có mã có nghĩa lưu sẵn trong lỗi (issue.code, VD "SN-1012-03" = sơn nước, ngày 10/12, lỗi thứ 3) — in trên ảnh, PDF; thợ nhắn "<mã> xong".
+ * Lỗi cũ chưa có code: mã ngắn tính từ id (VD "L7K2Q"). Nhận cả issue lẫn id. Giống defectCode() ở lib/core/defects.js.
+ */
+export function defectCode(x: string | { id: string; code?: string | null } | null | undefined): string {
+    let id: string
+    if (x && typeof x === 'object') { if (x.code) return String(x.code); id = x.id } else id = String(x || '')
     let h = 5381
-    for (const ch of String(id || '')) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0
+    for (const ch of id) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0
     return 'L' + h.toString(36).toUpperCase().padStart(4, '0').slice(-4)
+}
+
+/** Chữ tắt của nghề / đội để làm đầu mã lỗi: "Sơn nước" → "SN", "Tổ ốp lát" → "OL", "Tổ sơn" → "SO", "NCC thang máy" → "TM". Không có → "L". */
+export function codeAbbr(s: string | null | undefined): string {
+  const words = String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/\(.*?\)/g, ' ').replace(/^\s*(to|doi|ncc|xuong|cty|cong ty|nha thau|thau)\s+/i, '')
+    .toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  if (!words.length) return 'L';
+  return (words.length === 1 ? words[0].slice(0, 2) : words.slice(0, 3).map(w => w[0]).join('')) || 'L';
+}
+/** Mã lỗi mới: <nghề>-<ngày tháng>-<thứ tự trong ngày>, VD "SN-1012-03" = lỗi sơn nước thứ 3 ghi ngày 10/12. isoDate dạng YYYY-MM-DD. */
+export function newDefectCode(existing: (string | null | undefined)[], abbr: string, isoDate: string): string {
+  const prefix = `${abbr || 'L'}-${String(isoDate).slice(8, 10)}${String(isoDate).slice(5, 7)}-`;
+  let max = 0;
+  for (const c of existing || []) { const s = String(c || ''); if (s.startsWith(prefix)) max = Math.max(max, parseInt(s.slice(prefix.length), 10) || 0); }
+  return prefix + String(max + 1).padStart(2, '0');
 }
 
 // ── MỤC TIÊU TUẦN ─────────────────────────────────────────────────────────────

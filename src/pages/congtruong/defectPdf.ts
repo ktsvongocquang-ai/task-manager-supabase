@@ -68,7 +68,7 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
     text('DANH SÁCH LỖI CẦN KHẮC PHỤC', M, y + 34, 34, 700); y += 62
     text(input.projectName, M, y + 26, 24, 600, '#7A1216'); y += 42
     text(`Gửi: ${input.team}   ·   Ngày: ${fmtD(input.today)}   ·   ${input.items.length} lỗi${input.author ? `   ·   Lập: ${input.author}` : ''}`, M, y + 20, 19, 400, '#555'); y += 36
-    wrap(`Sửa đúng hạn. Sửa xong nhắn vào nhóm Zalo: mã lỗi + "xong" KÈM ẢNH sau khi sửa (VD "${input.items[0] ? defectCode(input.items[0].issue.id) : 'L7K2Q'} xong"). Lỗi chỉ đóng khi giám sát DQH kiểm tra tại chỗ. Bấm vào ảnh để xem ảnh gốc.`, 17, 400, W - 2 * M)
+    wrap(`Sửa đúng hạn. Sửa xong nhắn vào nhóm Zalo: mã lỗi + "xong" KÈM ẢNH sau khi sửa (VD "${input.items[0] ? defectCode(input.items[0].issue) : 'L7K2Q'} xong"). Lỗi chỉ đóng khi giám sát DQH kiểm tra tại chỗ. Bấm vào ảnh để xem ảnh gốc.`, 17, 400, W - 2 * M)
         .forEach(l => { text(l, M, y + 18, 17, 400, '#333'); y += 25 })
     y += 10
 
@@ -102,7 +102,7 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
             }
         }
         // Mã lỗi (duy nhất 1 cách gọi lỗi) đè góc trái trên ảnh — thợ nhắn "<mã> xong"
-        const code = defectCode(iss.id)
+        const code = defectCode(iss)
         g.font = `700 22px ${FONT}`; const cwid = g.measureText(code).width + 24
         g.fillStyle = '#fff'; g.fillRect(x0 + 6, y + 6, cwid + 6, 40)
         g.fillStyle = iss.status === 'RESOLVED' ? '#3FA86B' : '#C8102E'; g.fillRect(x0 + 9, y + 9, cwid, 34)
