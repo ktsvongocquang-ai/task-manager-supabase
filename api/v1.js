@@ -33,6 +33,8 @@ import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
 import { verifySheet, syncFromSheet, sheetScript } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
+import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
+import { notifyPerson } from '../lib/core/notify.js';
 import { defectBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
@@ -164,7 +166,18 @@ export default async function handler(req, res) {
       if (parts[1] === 'daily-report') return send(res, 200, await runDailyReport(q));
       if (parts[1] === 'weekly-report') return send(res, 200, await runWeeklyReport(q));
       if (parts[1] === 'client-reminder') return send(res, 200, await runClientReminder(q));
+      if (parts[1] === 'ceo-brief') return send(res, 200, await runCeoBrief(q));
       return send(res, 404, { error: 'Không có job này' });
+    }
+
+    // Báo cáo tối cho CEO: Admin xem trước (GET) hoặc tự gửi thử cho chính mình (POST).
+    if (route === 'report/ceo-brief') {
+      const user = await authenticateUser(req);
+      const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (prof?.role !== 'Admin') return send(res, 403, { error: 'Chỉ Admin xem được báo cáo này' });
+      const b = await ceoBrief({ date: query.date });
+      if (method === 'POST') { const r = await notifyPerson(user.id, b.text); return send(res, 200, { ...b, gui: r.skipped ? { ok: false, ly_do: r.reason || 'Tài khoản chưa liên kết Telegram/Zalo' } : { ok: true, kenh: r.channel } }); }
+      return send(res, 200, b);
     }
 
     // App báo đã gửi báo cáo chủ nhà cho 1 buổi (để lịch nhắc không nhắn nữa).
