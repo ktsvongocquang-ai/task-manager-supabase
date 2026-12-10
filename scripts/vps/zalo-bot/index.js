@@ -28,15 +28,44 @@ async function loadSession() {
 const saveSession = v => db.from('system_settings').upsert({ id: 'zalo_session', value: v });
 const clearSession = () => db.from('system_settings').delete().eq('id', 'zalo_session');
 
+// App lưu mỗi người 1 mã Zalo: số điện thoại (bot cũ) hoặc uid. Tin đến chỉ có uid → đổi về đúng mã app đang lưu để app nhận ra người nhắn.
+const isPhone = v => /^(\+?84|0)\d{8,10}$/.test(String(v));
+const uidToStored = new Map();
+let mapAt = 0;
+async function storedIdOf(uid) {
+  uid = String(uid);
+  if (uidToStored.has(uid)) return uidToStored.get(uid);
+  const { data: exact } = await db.from('profiles').select('zalo_user_id').eq('zalo_user_id', uid).limit(1);
+  if (exact && exact.length) { uidToStored.set(uid, uid); return uid; }
+  if (Date.now() - mapAt > 10 * 60 * 1000) {          // dò lại tối đa 10 phút/lần: tránh hỏi Zalo liên tục khi người lạ nhắn
+    mapAt = Date.now();
+    const { data: rows } = await db.from('profiles').select('zalo_user_id').not('zalo_user_id', 'is', null);
+    const known = new Set(uidToStored.values());
+    for (const r of rows || []) {
+      const v = String(r.zalo_user_id);
+      if (!isPhone(v) || known.has(v)) continue;
+      try { const u = await api.findUser(v); if (u && u.uid) uidToStored.set(String(u.uid), v); } catch (e) { /* số không có Zalo */ }
+      await new Promise(ok => setTimeout(ok, 500));
+    }
+  }
+  return uidToStored.get(uid) || uid;
+}
+
 function listen() {
   api.listener.on('message', async m => {
-    if (m.isGroup) return;
-    const senderId = m.senderId, text = m.data?.content;
-    if (!senderId || typeof text !== 'string' || !text) return;
+    if (m.type !== ThreadType.User || m.isSelf) return;       // chỉ tin nhắn riêng; không bao giờ trả lời trong nhóm
+    const senderId = m.data?.uidFrom || m.threadId, text = m.data?.content;
+    if (!senderId || senderId === '0' || typeof text !== 'string' || !text.trim()) return;
     try {
-      const r = await fetch(WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + KEY }, body: JSON.stringify({ sender_id: senderId, text }) });
+      const sender = await storedIdOf(senderId);
+      const r = await fetch(WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + KEY }, body: JSON.stringify({ sender_id: sender, text }), signal: AbortSignal.timeout(55000) });
       const j = await r.json().catch(() => ({}));
-      if (j && j.reply_message) await api.sendMessage({ msg: j.reply_message }, senderId, ThreadType.User);
+      if (j && j.reply_message) await api.sendMessage({ msg: String(j.reply_message).slice(0, 2000) }, m.threadId, ThreadType.User);
+      if (j && Array.isArray(j.reply_files) && j.reply_files.length) {
+        try { const attachments = await loadFiles(j.reply_files); if (attachments.length) await api.sendMessage({ msg: '', attachments }, m.threadId, ThreadType.User); }
+        catch (e) { log('[tệp trả lời]', e.message); await api.sendMessage({ msg: 'Không gửi được tệp đính kèm: ' + String(e.message).slice(0, 150) }, m.threadId, ThreadType.User).catch(() => {}); }
+      }
+      log('Trả lời tin đến' + (sender === String(senderId) ? ' (chưa khớp tài khoản app)' : ''));
     } catch (e) { log('[webhook]', e.message); }
   });
   // Mất kết nối / bị đăng xuất → thoát để Docker khởi động lại, đăng nhập lại bằng phiên đã lưu (hoặc ra QR mới).
@@ -121,8 +150,10 @@ async function pump() {
       const done = (status, err) => db.from('zalo_outbox').update({ status, error: err || null, sent_at: new Date().toISOString() }).eq('id', r.id);
       if (Date.now() - Date.parse(r.created_at) > 10 * 60 * 1000) { await done('expired', 'Quá 10 phút chưa gửi được'); continue; }
       try {
-        const u = await api.findUser(r.phone);
+        // Mã lưu là số điện thoại → tra uid; đã là uid (liên kết bằng cách nhắn email cho bot) → dùng thẳng.
+        const u = isPhone(r.phone) ? await api.findUser(r.phone) : { uid: String(r.phone) };
         if (!u || !u.uid) { await done('error', 'Không tìm thấy số này trên Zalo'); continue; }
+        if (isPhone(r.phone)) uidToStored.set(String(u.uid), String(r.phone));
         const attachments = await loadFiles(r.files);
         const msg = String(r.message || '').slice(0, 2000);
         // Chữ đi trước, tệp đi sau: Zalo hiện chú thích kèm ảnh không ổn định, gửi tách ra thì người nhận luôn đọc được chữ.

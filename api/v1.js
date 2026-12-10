@@ -36,6 +36,7 @@ import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
 import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
 import { defectBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
+import { handleZaloCommand, parseCommand, runCommand } from '../lib/core/zaloCommands.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
 const WINDOW_MS = 60_000;
@@ -142,6 +143,9 @@ export default async function handler(req, res) {
       // Trả lời bằng AI đã chuyển sang Javis. Bot Zalo (Render) chỉ còn gửi nhắc việc/báo cáo;
       // tin nhắn tới chỉ dùng để liên kết tài khoản (gửi email). Bật lại AI: ZALO_AI_REPLY=on.
       const ai = String(process.env.ZALO_AI_REPLY || '').toLowerCase() === 'on';
+      // Lệnh ngắn (bc, trễ, lỗi, tuần, ảnh): trả số liệu ngay, không qua AI. AI tắt thì câu lạ cũng trả bảng lệnh.
+      const cmd = await handleZaloCommand({ senderId: String(senderId), text: String(text), helpFallback: !ai });
+      if (cmd) return send(res, 200, { reply_message: cmd.text, reply_files: cmd.files || [] });
       const reply = await handleChatMessage({ channel: 'zalo', senderId: String(senderId), text: String(text), ai });
       return send(res, 200, { reply_message: reply });
     }
@@ -181,6 +185,15 @@ export default async function handler(req, res) {
       if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý xem được' });
       const st = await zaloBotState();
       return send(res, 200, st || { alive: false, status: 'Bot Zalo trên máy chủ chưa chạy', logged_in: false, qr: null });
+    }
+
+    // Thử lệnh Zalo ngay trong app (không gửi tin): GET ?text=trễ → đúng nội dung bot sẽ trả lời.
+    if (route === 'bot/zalo-cmd') {
+      const user = await authenticateUser(req);
+      const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý xem được' });
+      const parsed = parseCommand(String(query.text || ''));
+      return send(res, 200, parsed ? { lenh: parsed, ...(await runCommand(parsed)) } : { lenh: null, text: 'Không phải lệnh' });
     }
 
     // Báo cáo tối cho CEO: Admin / Quản lý thi công xem trước (GET), gửi cho chính mình (POST) hoặc gửi ngay cho các Admin như lịch 18:30 (POST ?all=1).
