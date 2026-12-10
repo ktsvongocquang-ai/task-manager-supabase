@@ -228,7 +228,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
+                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : mode === 'note' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
     )

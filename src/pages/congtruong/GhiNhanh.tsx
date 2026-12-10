@@ -68,8 +68,8 @@ const Sheet = ({ title, onClose, children, footer, tall, lock }: { title: React.
 interface QuickProps {
     projectId: string; tasks: SupabaseTask[]; engineerId?: string | null
     onSaved: (status: 'sent' | 'queued') => void
-    /** Chuyển sang form lỗi; kèm ảnh đã chụp (đã gạt "Lỗi") nếu có */
-    onSwitchToIssue: (shots?: Shot[]) => void
+    /** Chuyển sang form lỗi; kèm ảnh đã chụp nếu có. Không truyền = chỉ chụp ảnh thi công (mở từ Báo cáo): không có lối sang lỗi. */
+    onSwitchToIssue?: (shots?: Shot[]) => void
     onClose: () => void
 }
 
@@ -115,7 +115,7 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 }
                 if (notes.length) onSaved(st)
             })()
-            if (issues.length) onSwitchToIssue(issues); else onClose()
+            if (issues.length && onSwitchToIssue) onSwitchToIssue(issues); else onClose()
             return
         }
         // Đã gõ ghi chú chung trước khi chụp → chuyển sang ảnh đầu chưa có chữ, không để mất
@@ -182,10 +182,10 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
 
     return (
         <>
-        {cam && <InAppCamera mode="mix" title="Chụp" teamOpts={camTeams} taskOpts={tasks} hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
+        {cam && <InAppCamera mode={onSwitchToIssue ? 'mix' : 'note'} title={onSwitchToIssue ? 'Chụp' : 'Chụp ảnh thi công'} teamOpts={onSwitchToIssue ? camTeams : undefined} taskOpts={onSwitchToIssue ? tasks : undefined} hint="Bấm chụp rồi nói luôn — VD: ốp xong WC lầu 2" onDone={fromCam}
             onCancel={() => { setCam(false); if (!photos.length && !text.trim()) onClose() }} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         <Sheet onClose={close} lock={photos.length > 0}
-            title={<>Ghi nhanh{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
+            title={<>{onSwitchToIssue ? 'Ghi nhanh' : 'Ảnh thi công'}{count ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {count}</span> : null}</>}
             footer={<>
                 <button onClick={() => save(true)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl border border-slate-900 text-slate-900 text-sm font-bold disabled:opacity-40">Lưu & chụp tiếp</button>
                 <button onClick={() => save(false)} disabled={saving || busyPhoto} className="flex-1 py-3 rounded-xl bg-slate-900 text-white text-sm font-bold disabled:opacity-40">{saving ? 'Đang lưu…' : 'Lưu'}</button>
@@ -235,10 +235,10 @@ export const QuickNote = ({ projectId, tasks, engineerId, onSaved, onSwitchToIss
                 <Chips values={floorOpts} value={floor} onPick={setFloor} />
             </div>
 
-            <button type="button" onClick={() => { if (photos.length) onSwitchToIssue(photos.map((p, i) => ({ id: `p${i}`, blob: p.blob, url: p.url, text: p.text }))); else onSwitchToIssue() }}
+{onSwitchToIssue && <button type="button" onClick={() => { if (photos.length) onSwitchToIssue(photos.map((p, i) => ({ id: `p${i}`, blob: p.blob, url: p.url, text: p.text }))); else onSwitchToIssue() }}
                 className="w-full py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold flex items-center justify-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />Đây là lỗi của đội → Chụp lỗi
-            </button>
+            </button>}
         </Sheet>
         </>
     )
@@ -332,6 +332,18 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     // Việc đã làm: mỗi việc 1 dòng + trạng thái. Lấy từ nhật ký đã lưu hôm nay (nếu có), không thì từ ghi nhanh trong buổi.
     const [items, setItems] = useState<WorkItem[]>(() => { const saved = itemsFromText(existing?.today_summary); return saved.length ? saved : itemsFromNotes(clientNotes) })
     const [clientTouched, setClientTouched] = useState(false)
+    // Chụp ảnh thi công ngay trong báo cáo: mỗi lần chụp lưu luôn thành ghi nhận của ngày (đóng form cũng không mất).
+    const [shoot, setShoot] = useState(false)
+    // Ghi nhận mới về (vừa chụp xong, hoặc máy khác gửi) → thêm việc của nó vào danh sách, không đụng các dòng đang có.
+    const seenNotes = useRef(new Set(clientNotes.map(n => n.id)))
+    useEffect(() => {
+        const fresh = clientNotes.filter(n => !seenNotes.current.has(n.id))
+        if (!fresh.length) return
+        fresh.forEach(n => seenNotes.current.add(n.id))
+        const add = itemsFromNotes(fresh)
+        if (add.length) setItems(l => [...l, ...add.filter(a => !l.some(x => x.id === a.id || x.text.trim() === a.text.trim()))])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [clientNotes.map(n => n.id).join(',')])
     const [draft, setDraft] = useState('')
     const [tm, setTm] = useState<string[]>(() => itemsFromText(existing?.tomorrow_plan).map(x => x.text))
     const [tmDraft, setTmDraft] = useState('')
@@ -604,7 +616,9 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
         <button onClick={onClose} className="flex-1 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold">Xong</button>
     )
 
-    return (
+    return (<>
+        {shoot && <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId} onClose={() => setShoot(false)}
+            onSaved={st => { onSaved(); setMsg(st === 'queued' ? 'Mất sóng — ảnh đã lưu trên máy, có sóng sẽ tự gửi và hiện ở đây.' : 'Đã lưu ảnh — đang gửi lên, vài giây nữa hiện ở mục Ảnh thi công.') }} />}
         <Sheet tall onClose={onClose} title={`Báo cáo ${fmtDay(today)}`} footer={footer}>
             <div className="flex gap-1 p-1 bg-slate-200/70 rounded-xl">
                 <TabBtn v="khach" cur={aud} onPick={pickAud} label="Nhật ký" sub="gửi Zalo" />
@@ -618,6 +632,9 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                 {step2 && <div className="px-3 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[14px] text-emerald-900">
                     <b>Chữ đã gửi.</b> Bấm <b>Bước 2</b> ở dưới, chọn lại đúng nhóm Zalo để gửi {photoCount} ảnh.
                 </div>}
+                <button type="button" onClick={() => setShoot(true)} className="w-full min-h-[56px] rounded-2xl bg-slate-900 text-white text-[16px] font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
+                    <Camera className="w-6 h-6" />Chụp ảnh thi công
+                </button>
                 <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 space-y-2">
                     <div className="flex items-center gap-1.5">
                         <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Buổi</span>
@@ -649,7 +666,7 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     </div>}
                     <input ref={pickRef} type="file" accept="image/*" multiple className="hidden" onChange={e => void onPick(e.target.files)} />
                     <button type="button" onClick={() => pickRef.current?.click()} disabled={picking} className="mt-2 w-full min-h-[48px] rounded-xl border border-dashed border-slate-300 bg-white text-sm font-semibold text-slate-700 flex items-center justify-center gap-1.5 disabled:opacity-50">
-                        {picking ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}Thêm ảnh
+                        {picking ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}Thêm ảnh từ thư viện
                     </button>
                     {extra.length > 0 && <p className="mt-1 text-[12px] text-slate-500">{extra.length} ảnh thêm · ~{Math.round(extra.reduce((n, e) => n + e.blob.size, 0) / 1024)} KB</p>}
                 </div>
@@ -774,5 +791,5 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                 </div>
             </>}
         </Sheet>
-    )
+    </>)
 }

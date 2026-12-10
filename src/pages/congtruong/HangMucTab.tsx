@@ -14,7 +14,7 @@ import { CaptureIssue, IssueListView } from './LoiViews'
 import { uploadIssuePhoto } from './loiUpload'
 import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
-import { DayReport, QuickNote, type DayLog } from './GhiNhanh'
+import { DayReport, type DayLog } from './GhiNhanh'
 import { clientDue, clientSent, parseNoteText, SESSION_LABEL } from './reportText'
 import { onNoteQueueChange, pendingNotes, startNoteSync } from './noteStore'
 import { VoiceButton } from './VoiceInput'
@@ -79,7 +79,6 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [pending, setPending] = useState(0)
     const [toast, setToast] = useState('')
     const tasksRef = useRef(tasks); tasksRef.current = tasks
-    const [quickOpen, setQuickOpen] = useState(false)
     const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
     const [pendingNote, setPendingNote] = useState(0)
@@ -197,11 +196,11 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         <div className="space-y-3">
             {/* ── HÔM NAY ── */}
             {mode !== 'progress' && <>
-            {/* 2 nút: CHỤP (ghi nhanh + lỗi chung 1 luồng — ảnh nào là lỗi thì gạt "Lỗi" ở màn xem lại) và BÁO CÁO */}
+            {/* 2 nút = 2 việc: CHỤP LỖI (ra lỗi có đội, hạng mục, mã) và BÁO CÁO (trong đó có nút chụp ảnh thi công, ảnh lưu ngay) */}
             <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — bấm Chụp để bắt đầu.'}</p>
             {canWrite && <div className="grid grid-cols-3 gap-2">
-                <button onClick={() => setQuickOpen(true)} className="col-span-2 py-5 rounded-2xl bg-slate-900 text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
-                    <Camera className="w-7 h-7" />Chụp
+                <button onClick={() => { setIssueSeed(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
+                    <Camera className="w-7 h-7" />Chụp lỗi
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
                     <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
@@ -306,12 +305,6 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
             )}
 
-            {quickOpen && (
-                <QuickNote projectId={projectId} tasks={tasks} engineerId={engineerId}
-                    onClose={() => setQuickOpen(false)}
-                    onSwitchToIssue={shots => { setQuickOpen(false); setIssueSeed(shots); setCapture(null) }}
-                    onSaved={status => setToast(status === 'queued' ? 'Mất sóng — đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu ghi nhanh — xem, sửa ở tab Nhật ký.')} />
-            )}
             {reportOpen && (
                 <DayReport projectId={projectId} projectName={projectName} authorName={authorName} engineerId={engineerId}
                     tasks={tasks} logs={dayLogs}
