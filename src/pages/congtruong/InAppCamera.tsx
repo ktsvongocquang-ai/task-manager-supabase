@@ -26,11 +26,14 @@ interface Props {
     /** Danh sách đội và hạng mục của công trình: có thì ở màn xem lại gán được "của ai" + hạng mục cho từng ảnh lỗi. */
     teamOpts?: string[]
     taskOpts?: TaskOpt[]
+    /** Gợi ý tầng / khu vực cho ô "Vị trí?" */
+    floorOpts?: string[]
+    areaOpts?: string[]
 }
 
 const MAX_W = 1600
 
-export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note', teamOpts, taskOpts }: Props) => {
+export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note', teamOpts, taskOpts, floorOpts, areaOpts }: Props) => {
     /** Chữ đã sửa tay ở bước xem lại (ưu tiên hơn chữ nghe được) */
     const [edits, setEdits] = useState<Record<string, string>>({})
     const [review, setReview] = useState(false)
@@ -109,19 +112,22 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setEdits(cur)
         setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
     }
+    const allSetRef = useRef(false)
     const [bad, setBad] = useState<Record<string, boolean>>({})
     // Gán "của ai" + hạng mục cho từng ảnh lỗi. Ảnh chưa gán thì dùng theo ảnh lỗi ngay phía trên (gán 1 lần cho cả loạt).
-    type Own = { team?: string; taskId?: string; taskName?: string }
+    type Own = { team?: string; taskId?: string; taskName?: string; floor?: string; area?: string }
     const [own, setOwn] = useState<Record<string, Own>>({})
-    const [pick, setPick] = useState<{ id: string; kind: 'team' | 'task' } | null>(null)
+    const [pick, setPick] = useState<{ id: string; kind: 'team' | 'task' | 'place' } | null>(null)
     const [pickQ, setPickQ] = useState('')
     const canAssign = !!(teamOpts || taskOpts)
     const nrm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim()
+    const [need, setNeed] = useState(false)
     const use = () => {
+        if (mode === 'loi' && canAssign && !allSetRef.current) { setNeed(true); return }
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
         onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id],
-            team: eff[s.id]?.team, taskId: eff[s.id]?.taskId, taskName: eff[s.id]?.taskName })))
+            team: eff[s.id]?.team, taskId: eff[s.id]?.taskId, taskName: eff[s.id]?.taskName, floor: eff[s.id]?.floor, area: eff[s.id]?.area })))
     }
     // Thoát khi đã có ảnh: bấm X lần 1 chỉ hỏi, lần 2 mới bỏ — khỏi mất cả loạt ảnh vì chạm nhầm
     const [sureQuit, setSureQuit] = useState(false)
@@ -135,15 +141,16 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const visible = shots.map((s, i) => ({ ...s, text: edits[s.id] ?? textOf(shots, i) })).filter(s => !s.gone)
     const isBad = (id: string) => mode === 'loi' || (mode === 'mix' && !!bad[id])
     /** Đội / hạng mục áp cho từng ảnh: của chính nó, không có thì lấy theo ảnh lỗi gần nhất phía trên. */
-    const eff: Record<string, Own & { inheritedTeam?: boolean; inheritedTask?: boolean }> = {}
+    const eff: Record<string, Own & { inheritedTeam?: boolean; inheritedTask?: boolean; inheritedPlace?: boolean }> = {}
     {
-        let lastTeam = '', lastTask: Own = {}
+        let lastTeam = '', lastTask: Own = {}, lastPlace: Own = {}
         for (const v of visible) {
             if (!isBad(v.id)) continue
             const o = own[v.id] || {}
             if (o.team) lastTeam = o.team
             if (o.taskId || o.taskName) lastTask = { taskId: o.taskId, taskName: o.taskName }
-            eff[v.id] = { team: lastTeam || undefined, ...lastTask, inheritedTeam: !o.team && !!lastTeam, inheritedTask: !(o.taskId || o.taskName) && !!(lastTask.taskId || lastTask.taskName) }
+            if (o.floor || o.area) lastPlace = { floor: o.floor, area: o.area }
+            eff[v.id] = { team: lastTeam || undefined, ...lastTask, ...lastPlace, inheritedPlace: !(o.floor || o.area) && !!(lastPlace.floor || lastPlace.area), inheritedTeam: !o.team && !!lastTeam, inheritedTask: !(o.taskId || o.taskName) && !!(lastTask.taskId || lastTask.taskName) }
         }
     }
     const setTeamOf = (id: string, team: string) => { setOwn(o => ({ ...o, [id]: { ...o[id], team: team.trim() || undefined } })); setPick(null); setPickQ('') }
@@ -157,11 +164,21 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         })
         setPick(null); setPickQ('')
     }
+    const setPlaceOf = (id: string, patch: { floor?: string; area?: string }) => setOwn(o => {
+        const base = o[id]?.floor || o[id]?.area ? o[id] : { ...o[id], floor: eff[id]?.floor, area: eff[id]?.area }   // sửa vị trí đang thừa hưởng → chép về ảnh này rồi sửa
+        const next = { ...base, ...patch }
+        return { ...o, [id]: { ...next, floor: next.floor?.trim() ? next.floor : undefined, area: next.area?.trim() ? next.area : undefined } }
+    })
+    const placeOf = (id: string) => [eff[id]?.floor, eff[id]?.area].map(x => (x || '').trim()).filter(Boolean).join(' · ')
     const curShot = visible[visible.length - 1]
 
     const gi = groupIndex(visible.map(v => shown[v.id] || ''))
     const nLoi = visible.length ? Math.max(...gi) + 1 : 0
     const nKem = visible.length - visible.filter(v => (shown[v.id] || '').trim()).length - (visible.some(v => (shown[v.id] || '').trim()) ? 0 : 1)
+    /** Lỗi nào cũng đã có mô tả + đội (+ hạng mục) → bấm 1 lần là lưu luôn, khỏi qua bước điền form. */
+    const allSet = mode === 'loi' && canAssign && nLoi > 0 && Array.from({ length: nLoi }, (_, g) => visible.filter((_v, i) => gi[i] === g)).every(ps =>
+        ps.some(v => (shown[v.id] || '').trim()) && ps.some(v => eff[v.id]?.team) && (!taskOpts || ps.some(v => eff[v.id]?.taskId || eff[v.id]?.taskName)))
+    allSetRef.current = allSet
     if (review) return (
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
@@ -189,20 +206,38 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                 {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`min-w-[64px] px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
-                            {canAssign && isBad(s.id) && <div className="flex gap-1.5">
-                                <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'team'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'team' ? null : { id: s.id, kind: 'team' }) }}
-                                    className={`flex-1 min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.team ? (eff[s.id]?.inheritedTeam ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-rose-300 text-rose-700 bg-white'}`}>
-                                    {eff[s.id]?.team || 'Của ai?'}</button>
-                                <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'task'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'task' ? null : { id: s.id, kind: 'task' }) }}
-                                    className={`flex-1 min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.taskName ? (eff[s.id]?.inheritedTask ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
-                                    {eff[s.id]?.taskName || 'Hạng mục?'}</button>
-                            </div>}
                         </div>
+                        {canAssign && isBad(s.id) && <div className="basis-full w-full grid grid-cols-3 gap-1.5">
+                            <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'team'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'team' ? null : { id: s.id, kind: 'team' }) }}
+                                className={`min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.team ? (eff[s.id]?.inheritedTeam ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-rose-300 text-rose-700 bg-white'}`}>
+                                {eff[s.id]?.team || 'Của ai?'}</button>
+                            <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'task'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'task' ? null : { id: s.id, kind: 'task' }) }}
+                                className={`min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.taskName ? (eff[s.id]?.inheritedTask ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
+                                {eff[s.id]?.taskName || 'Hạng mục?'}</button>
+                            <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'place'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'place' ? null : { id: s.id, kind: 'place' }) }}
+                                className={`min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${placeOf(s.id) ? (eff[s.id]?.inheritedPlace ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
+                                {placeOf(s.id) || 'Vị trí?'}</button>
+                        </div>}
                         {pick?.id === s.id && <div className="basis-full w-full rounded-lg border border-slate-300 bg-slate-50 p-2 space-y-2">
-                            <input autoFocus value={pickQ} onChange={e => setPickQ(e.target.value)}
+                            {pick.kind === 'place' && <>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {(floorOpts || []).map(f => <button key={f} type="button" onClick={() => setPlaceOf(s.id, { floor: eff[s.id]?.floor === f ? '' : f })}
+                                        className={`px-3 min-h-[38px] rounded-full text-[13px] border ${eff[s.id]?.floor === f ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{f}</button>)}
+                                </div>
+                                <div className="flex gap-1.5">
+                                    <input value={eff[s.id]?.area || ''} onChange={e => setPlaceOf(s.id, { area: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') setPick(null) }}
+                                        placeholder="Khu vực: WC master, sảnh, cầu thang…" className="flex-1 min-w-0 px-3 min-h-[44px] rounded-lg border border-slate-200 bg-white text-base text-slate-900 outline-none" />
+                                    <button type="button" onClick={() => setPick(null)} className="px-4 rounded-lg bg-slate-900 text-white text-sm font-bold">Xong</button>
+                                </div>
+                                {(areaOpts || []).length > 0 && <div className="flex flex-wrap gap-1.5">
+                                    {(areaOpts || []).slice(0, 8).map(a => <button key={a} type="button" onClick={() => setPlaceOf(s.id, { area: a })}
+                                        className={`px-3 min-h-[36px] rounded-full text-[13px] border ${eff[s.id]?.area === a ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{a}</button>)}
+                                </div>}
+                            </>}
+                            {pick.kind !== 'place' && <input autoFocus value={pickQ} onChange={e => setPickQ(e.target.value)}
                                 onKeyDown={e => { if (e.key === 'Enter' && pickQ.trim()) { if (pick.kind === 'team') setTeamOf(s.id, pickQ); else { const hit = (taskOpts || []).find(t => nrm(t.name) === nrm(pickQ)); setTaskOf(s.id, hit || { name: pickQ }) } } }}
                                 placeholder={pick.kind === 'team' ? 'Gõ tên đội / người chịu trách nhiệm' : 'Gõ tên hạng mục để tìm hoặc tạo mới'}
-                                className="w-full px-3 min-h-[44px] rounded-lg border border-slate-200 bg-white text-base text-slate-900 outline-none" />
+                                className="w-full px-3 min-h-[44px] rounded-lg border border-slate-200 bg-white text-base text-slate-900 outline-none" />}
                             {pick.kind === 'team' && <div className="flex flex-wrap gap-1.5">
                                 {(teamOpts || []).filter(t => !pickQ.trim() || nrm(t).includes(nrm(pickQ))).slice(0, 12).map(t => <button key={t} type="button" onClick={() => setTeamOf(s.id, t)}
                                     className={`px-3 min-h-[38px] rounded-full text-[13px] border ${eff[s.id]?.team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
@@ -228,7 +263,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                <button onClick={use} disabled={!visible.length} className="w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-40">{mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : mode === 'note' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
+                {mode === 'loi' && canAssign && !allSet && visible.length > 0 && <p className={`text-[12px] mb-1.5 text-center ${need ? 'text-rose-700 font-semibold' : 'text-slate-500'}`}>Mỗi lỗi cần: mô tả, Của ai{taskOpts ? ', Hạng mục' : ''}. Vị trí không bắt buộc.</p>}
+                <button onClick={use} disabled={!visible.length} className={`w-full py-3.5 rounded-xl text-white font-bold disabled:opacity-40 ${allSet ? 'bg-[#7A1216]' : mode === 'loi' && canAssign ? 'bg-slate-400' : 'bg-slate-900'}`}>{mode === 'loi' && canAssign ? `Lưu ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : mode === 'note' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
     )

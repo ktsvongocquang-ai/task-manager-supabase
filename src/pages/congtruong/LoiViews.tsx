@@ -92,7 +92,7 @@ interface CaptureProps {
     initialShots?: Shot[]
 }
 
-type LocalPhoto = { blob: Blob; url: string; text?: string; team?: string; taskId?: string; taskName?: string }
+type LocalPhoto = { blob: Blob; url: string; text?: string; team?: string; taskId?: string; taskName?: string; floor?: string; area?: string }
 /** Máy không mở được camera trong app (đã thử) → dùng camera của máy. */
 let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
@@ -103,7 +103,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const opts = useIssueOptions(tasks)
     const { all: allTeams } = useProjectTeams(projectId)
     const last = useMemo(() => readLast(projectId), [projectId])
-    const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName })))
+    const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area })))
     const [busyPhoto, setBusyPhoto] = useState(false)
     const [floor, setFloor] = useState(last.floor || '')
     const [area, setArea] = useState(last.area || '')
@@ -160,16 +160,20 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         finally { setPhoneBusy(false) }
     }
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
+    /** Ảnh vừa từ màn xem lại về: nếu lỗi nào cũng đủ mô tả + đội + hạng mục thì lưu luôn. */
+    const direct = useRef(!!initialShots?.length)
+    const [directing, setDirecting] = useState(false)
     const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
     useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
     const openCam = () => { if (!camBroken && canUseInAppCamera()) setCam(true); else try { camRef.current?.click() } catch { /* bỏ qua */ } }
     const fromCam = (shots: Shot[]) => {
         setCam(false)
         if (!shots.length) return
-        setPhotos(p => [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName }))])
+        setPhotos(p => [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area }))])
         const s0 = shots.find(x => x.team || x.taskId)
-        if (s0?.team && !team.trim()) setTeam(s0.team)
-        if (s0?.taskId && !taskId && !fixedTask) setTaskId(s0.taskId)
+        if (s0?.team) setTeam(s0.team)
+        if (s0?.taskId && !fixedTask) setTaskId(s0.taskId)
+        direct.current = true      // đã gán đủ ở màn xem lại → lưu thẳng, không qua form
     }
 
     // Ảnh chỉ nén và giữ trên máy — tải lên lúc Lưu (mất sóng thì vào hàng chờ), không bắt chờ mạng lúc chụp.
@@ -218,19 +222,29 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     /** Ảnh chụp bằng máy ảnh trong app có lời nói riêng: mỗi ảnh có lời = 1 lỗi; ảnh không nói gì đi kèm lỗi ngay trước nó. */
     const groups = useMemo(() => {
         const idx = groupIndex(photos.map(p => p.text || ''))
-        const g: { photos: LocalPhoto[]; text: string; team?: string; taskId?: string; taskName?: string }[] = []
+        const g: { photos: LocalPhoto[]; text: string; team?: string; taskId?: string; taskName?: string; floor?: string; area?: string; placed?: boolean }[] = []
         photos.forEach((p, i) => {
             if (!g[idx[i]]) g[idx[i]] = { photos: [], text: '' }
             g[idx[i]].photos.push(p)
             // đội / hạng mục gán riêng cho lỗi này ở màn xem lại (lấy theo ảnh đầu tiên của lỗi có gán)
             if (!g[idx[i]].team && p.team) g[idx[i]].team = p.team
             if (!g[idx[i]].taskId && !g[idx[i]].taskName && (p.taskId || p.taskName)) { g[idx[i]].taskId = p.taskId; g[idx[i]].taskName = p.taskName }
+            if (!g[idx[i]].placed && (p.floor || p.area)) { g[idx[i]].floor = p.floor; g[idx[i]].area = p.area; g[idx[i]].placed = true }
             if ((p.text || '').trim() && !g[idx[i]].text) g[idx[i]].text = (p.text || '').trim()
         })
         return g
     }, [photos])
 
-    const save = async (keepGoing: boolean) => {
+    /** Mọi lỗi đã gán đủ ở màn xem lại (đội + hạng mục) → form không hỏi lại đội / hạng mục. */
+    const assigned = groups.length > 0 && groups.every(g => !!g.team && (!!fixedTask || (!!g.taskId && tasks.some(t => t.id === g.taskId)) || !!g.taskName))
+    const ready = assigned && groups.every(g => !!g.text)
+    useEffect(() => {
+        if (!direct.current || !groups.length) return
+        direct.current = false
+        if (ready && !saving) { setDirecting(true); void save(false, true).finally(() => setDirecting(false)) }
+    }, [groups]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const save = async (keepGoing: boolean, fromReview = false) => {
         // Mỗi lỗi dùng đội / hạng mục gán riêng ở màn xem lại; lỗi nào chưa gán thì dùng lựa chọn chung của form.
         if (groups.some(g => !(g.team || team).trim())) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); teamBox.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
         if (groups.some(g => !(g.taskId && tasks.some(t => t.id === g.taskId)) && !g.taskName && !task)) { setErr('Chọn hạng mục của lỗi.'); return }
@@ -268,7 +282,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, code,
                 title: titleOf(g), status: 'OPEN', severity, createdAt: new Date().toISOString(),
                 dueDate: due || null, team: (g.team || team).trim(), cause: cause || null,
-                floor: floor.trim() || null, area: area.trim() || null,
+                // vị trí gán riêng cho lỗi ở màn xem lại; lưu thẳng từ màn xem lại thì không tự lấy tầng nhớ từ lần trước
+                floor: (g.placed ? g.floor : fromReview ? '' : floor)?.trim() || null, area: (g.placed ? g.area : fromReview ? '' : area)?.trim() || null,
             }
             const res = await saveIssue({ projectId, taskId: gTask.id, taskName: gTask.name, issue, blobs: g.photos.map(p => p.blob) })
             lastTaskId = gTask.id
@@ -282,7 +297,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         }
         setSaving(false)
         setBatch(nextBatch)
-        writeLast(projectId, { floor, area, team })
+        if (!fromReview) writeLast(projectId, { floor, area, team })
         onSaved(lastTaskId || task?.id || '', status)
         // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt. Bật "lưu ảnh về máy" thì cũng ở lại để lưu ảnh.
         if (!keepGoing && nextBatch.length < 2 && !toPhone) { nextBatch.forEach(b => b.urls.forEach(u => URL.revokeObjectURL(u))); onClose(); return }
@@ -339,8 +354,11 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 </div>
             </div>
         </div>}
-        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks} hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks} floorOpts={opts.floors} areaOpts={opts.areas} hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
+        {directing && <div className="fixed inset-0 z-[85] bg-white flex flex-col items-center justify-center gap-3 text-slate-700">
+            <Loader2 className="w-7 h-7 animate-spin text-[#7A1216]" /><p className="text-sm font-semibold">Đang lưu {groups.length > 1 ? `${groups.length} lỗi` : 'lỗi'}…</p>
+        </div>}
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center" onClick={photos.length ? undefined : close}>
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2">
@@ -353,8 +371,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     {/* 1. Ảnh */}
                     {groups.length > 1 && <p className="text-[13px] font-semibold text-[#7A1216]">Sẽ lưu thành {groups.length} lỗi ({photos.length} ảnh) — ảnh không có chữ đi kèm lỗi bên cạnh.</p>}
                     {groups.some(g => g.team || g.taskName) && <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 space-y-0.5">
-                        <p className="text-[12px] font-semibold text-slate-500">Đã gán ở bước xem lại (lỗi nào chưa gán thì dùng đội / hạng mục chọn bên dưới):</p>
-                        {groups.map((g, k) => (g.team || g.taskName) ? <p key={k} className="truncate"><b>Lỗi {k + 1}</b>: {[g.team, g.taskName].filter(Boolean).join(' · ')}</p> : null)}
+                        <p className="text-[12px] font-semibold text-slate-500">{assigned ? 'Đội / hạng mục / vị trí đã gán ở bước xem lại:' : 'Đã gán ở bước xem lại (lỗi nào chưa gán thì dùng đội / hạng mục chọn bên dưới):'}</p>
+                        {groups.map((g, k) => (g.team || g.taskName) ? <p key={k} className="truncate"><b>Lỗi {k + 1}</b>: {[g.team, g.taskName || tasks.find(t => t.id === g.taskId)?.name, g.floor, g.area].filter(Boolean).join(' · ')}</p> : null)}
                     </div>}
                     <div className="flex gap-2 flex-wrap">
                         {photos.map((p, i) => (
@@ -389,8 +407,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     </div>
                     </>}
 
-                    {/* 2. Đội (bắt buộc) */}
-                    <div ref={teamBox}>
+                    {/* 2. Đội (bắt buộc) — đã gán ở màn xem lại thì không hỏi lại */}
+                    <div ref={teamBox} className={assigned ? 'hidden' : undefined}>
                         <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Đội chịu trách nhiệm <span className="text-rose-600">*</span></p>
                         {opts.teams.length > 0 && <Chips values={opts.teams} value={team} onPick={chooseTeam} max={6} />}
                         <input value={team} onChange={e => chooseTeam(e.target.value)} list="dqh-teams" placeholder={opts.teams.length ? 'Đội khác: gõ tên đội / NCC' : 'Gõ tên đội / NCC'}
@@ -399,7 +417,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     </div>
 
                     {/* 4. Hạng mục (tự chọn nếu đội chỉ có 1 việc đang chạy) */}
-                    {!fixedTask && (
+                    {!fixedTask && !assigned && (
                         <div>
                             <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Hạng mục <span className="text-rose-600">*</span> {task && <span className="text-slate-900">· {task.name}</span>}</p>
                             {!task ? (
