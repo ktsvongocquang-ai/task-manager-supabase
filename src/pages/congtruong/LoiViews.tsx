@@ -142,8 +142,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 const i = b.issue, code = defectCode(i.id)
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
-                // Gọn: mã + mô tả, bên dưới 1 dòng công trình · hạng mục · vị trí · giờ chụp (không ghi đội, không ghi hạn)
-                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[projectName, b.taskName, locationOf(i), when].filter(Boolean).join(' · ')] }
+                // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: công trình · vị trí · giờ chụp. Không ghi hạn.
+                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName].filter(Boolean).join(' · '), [projectName, locationOf(i), when].filter(Boolean).join(' · ')] }
                 for (let k = 0; k < b.urls.length; k++) {
                     const raw = await fetch(b.urls[k]).then(r => r.blob())
                     const out = await stampImage(raw, text)
@@ -201,6 +201,12 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             .sort((a, b) => b.score - a.score).slice(0, q ? 20 : 8).map(x => x.t)
     })()
     const task = tasks.find(t => t.id === taskId) || null
+    // Chọn hạng mục trước → tự điền luôn đội phụ trách hạng mục đó (nếu là 1 đội đã khai của công trình), đỡ 1 chạm. Đã chọn đội rồi thì giữ nguyên.
+    const pickTask = (t: SupabaseTask) => {
+        setTaskId(t.id)
+        const sub = (t.subcontractor || '').trim()
+        if (!team.trim() && sub && opts.teams.some(x => fold(x) === fold(sub))) setTeam(sub)
+    }
 
     /** Ảnh chụp bằng máy ảnh trong app có lời nói riêng: mỗi ảnh có lời = 1 lỗi; ảnh không nói gì đi kèm lỗi ngay trước nó. */
     const groups = useMemo(() => {
@@ -367,7 +373,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                                             className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
                                     </div>
                                     <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
-                                        {taskChoices.map(t => <button key={t.id} type="button" onClick={() => setTaskId(t.id)} className="w-full text-left px-3 py-2.5 flex items-center gap-2">
+                                        {taskChoices.map(t => <button key={t.id} type="button" onClick={() => pickTask(t)} className="w-full text-left px-3 py-2.5 flex items-center gap-2">
                                             <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{t.name}</span>
                                             {t.subcontractor && <span className="text-[11px] text-slate-400 truncate max-w-[40%]">{t.subcontractor}</span>}
                                         </button>)}
