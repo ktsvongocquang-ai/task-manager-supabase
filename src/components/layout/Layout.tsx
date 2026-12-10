@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react'
+import { lazyComp } from '../../utils/lazyComp'
 import { Outlet, NavLink, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { canAccessRoute, isAdminRole, isConstructionOnlyRole, isManagerRole } from '../../utils/permissions'
 import { supabase } from '../../services/supabase'
@@ -35,11 +36,11 @@ import {
     MoreHorizontal
 } from 'lucide-react'
 import { getUnreadNotificationCount, checkScheduledNotifications } from '../../services/notifications'
-import { NotificationsDropdown } from './NotificationsDropdown'
-import { GlobalModals } from '../modals/GlobalModals'
-import { GlobalChat } from '../chat/GlobalChat'
-import { AdminChatBot } from '../chat/AdminChatBot'
-import { HRAssistantChat } from '../chat/HRAssistantChat'
+const NotificationsDropdown = lazyComp(() => import('./NotificationsDropdown').then(m => m.NotificationsDropdown))
+const GlobalModals = lazyComp(() => import('../modals/GlobalModals').then(m => m.GlobalModals))
+const GlobalChat = lazyComp(() => import('../chat/GlobalChat').then(m => m.GlobalChat))
+const AdminChatBot = lazyComp(() => import('../chat/AdminChatBot').then(m => m.AdminChatBot))
+const HRAssistantChat = lazyComp(() => import('../chat/HRAssistantChat').then(m => m.HRAssistantChat))
 import { BottomTabBar } from './BottomTabBar'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { PWAInstallPrompt } from './PWAInstallPrompt'

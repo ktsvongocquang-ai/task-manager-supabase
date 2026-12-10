@@ -1,4 +1,5 @@
-import jsPDF from 'jspdf'
+/** jsPDF nặng ~350KB → chỉ tải khi thật sự xuất PDF. */
+const loadPdf = async () => (await import('jspdf')).default
 import { beforePhotos, defectCode, locationOf, type SiteIssue } from './hangMucLogic'
 
 /**
@@ -118,6 +119,7 @@ export async function buildDefectPdf(input: DefectPdfInput): Promise<Blob> {
         if (col === COLS) nextRow()
     }
 
+    const jsPDF = await loadPdf()
     const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
     pages.forEach(({ canvas, links: pageLinks }, i) => {
         const gg = canvas.getContext('2d')!

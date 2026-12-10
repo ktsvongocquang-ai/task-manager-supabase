@@ -1,24 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
+import { lazyComp } from '../../utils/lazyComp'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { addDays, subDays, format } from 'date-fns'
 import { Plus, FileText, Camera, StickyNote, Bell, ClipboardCheck, BellRing, Home, LayoutGrid, LayoutDashboard, Search, Users, CalendarDays, X, HardHat, ChevronRight, ExternalLink, ListChecks, TrendingUp } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useSiteData } from '../../hooks/useSiteData'
 import { supabase } from '../../services/supabase'
-import { ProjectManagementAIModule } from '../construction/ProjectManagement'
-import { ImportQuotationModal } from '../construction/ImportQuotationModal'
-import { SuggestedFlowWizard } from '../construction/SuggestedFlowWizard'
-import { EditProjectMembersModal } from './EditProjectMembersModal'
-import { DiaryTab } from './DiaryTab'
-import { AcceptanceTab } from './AcceptanceTab'
-import { RemindersTab } from './RemindersTab'
+const ProjectManagementAIModule = lazyComp(() => import('../construction/ProjectManagement').then(m => m.ProjectManagementAIModule))
+const ImportQuotationModal = lazyComp(() => import('../construction/ImportQuotationModal').then(m => m.ImportQuotationModal))
+const SuggestedFlowWizard = lazyComp(() => import('../construction/SuggestedFlowWizard').then(m => m.SuggestedFlowWizard))
+const EditProjectMembersModal = lazyComp(() => import('./EditProjectMembersModal').then(m => m.EditProjectMembersModal))
+const DiaryTab = lazyComp(() => import('./DiaryTab').then(m => m.DiaryTab))
+const AcceptanceTab = lazyComp(() => import('./AcceptanceTab').then(m => m.AcceptanceTab))
+const RemindersTab = lazyComp(() => import('./RemindersTab').then(m => m.RemindersTab))
 import { HangMucTab } from './HangMucTab'
 // Hồ sơ thiết kế (bản vẽ, ghim lỗi) vẫn ở app sdqh — mở bằng liên kết ngoài.
 const SITE_DOCS_URL = 'https://sdqh.vercel.app/construction'
 
 import { SIMPLE_MODE, isExternalSupervisor } from '../../utils/permissions'
-import { SheetConnect } from './SheetConnect'
-import { NhatKyList } from './NhatKyList'
+const SheetConnect = lazyComp(() => import('./SheetConnect').then(m => m.SheetConnect))
+const NhatKyList = lazyComp(() => import('./NhatKyList').then(m => m.NhatKyList))
 
 const CAN_MANAGE_ROLES = new Set(['Admin', 'Quản lý thi công', 'Quản lý thiết kế'])
 // Các vai trò chỉ xem được dự án được giao (bảng construction_project_members) — Admin xem toàn bộ.

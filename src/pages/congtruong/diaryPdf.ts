@@ -1,4 +1,5 @@
-import jsPDF from 'jspdf'
+/** jsPDF nặng ~350KB → chỉ tải khi thật sự xuất PDF. */
+const loadPdf = async () => (await import('jspdf')).default
 
 /**
  * PDF NHẬT KÝ NGÀY: chữ báo cáo + ảnh trong ngày (6 ảnh/trang, có chú thích). Gửi kèm tin Zalo,
@@ -95,6 +96,7 @@ export async function buildDiaryPdf(input: DiaryPdfInput): Promise<Blob> {
         }
     }
 
+    const jsPDF = await loadPdf()
     const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
     pages.forEach(({ canvas, links: pl }, i) => {
         const gg = canvas.getContext('2d')!
