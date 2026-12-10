@@ -1,3 +1,4 @@
+import { useProjectTeams } from './projectTeams'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, Download, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
@@ -53,17 +54,19 @@ const useSubcontractorNames = () => {
 
 const useIssueOptions = (tasks: SupabaseTask[]) => {
     const subs = useSubcontractorNames()
+    const { names: setTeams } = useProjectTeams(tasks[0]?.project_id)
     return useMemo(() => {
         const rows = allIssues(tasks)
         return {
             floors: distinctValues(rows.map(r => r.issue.floor), DEFAULT_FLOORS),
             areas: distinctValues(rows.map(r => r.issue.area)),
             // Đội hiện sẵn: chỉ các đội đã nhập ở công trình này (đã ghi lỗi, hoặc gán cho hạng mục). Không bày danh sách mặc định.
-            teams: distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
+            // Công trình đã khai đội ở Thiết lập → bày đúng các đội đó trước.
+            teams: setTeams.length ? distinctValues([...setTeams, ...rows.map(r => r.issue.team)]) : distinctValues([...rows.map(r => r.issue.team), ...tasks.map(t => t.subcontractor)]),
             // Gõ tên đội mới thì gợi ý từ danh bạ tổ đội + danh sách tổ quen
             teamSuggest: distinctValues([...subs], DEFAULT_TEAMS),
         }
-    }, [tasks, subs])
+    }, [tasks, subs, setTeams])
 }
 
 const Chips = ({ values, value, onPick, max = 10 }: { values: string[]; value: string; onPick: (v: string) => void; max?: number }) => (

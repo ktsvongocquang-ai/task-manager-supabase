@@ -1,3 +1,4 @@
+import { useProjectTeams } from './projectTeams'
 import { saveDiaryRow, saveTaskFields } from './writeQueue'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stampImage } from './stampPhoto'
@@ -353,7 +354,8 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const toggleTeam = (t: string) => setTeam(crew.includes(t) ? crew.filter(x => x !== t).join(', ') : [...crew, t].join(', '))
     const [teamDraft, setTeamDraft] = useState('')
     const addTeam = () => { const t = teamDraft.trim().replace(/,/g, ' '); if (t && !crew.some(x => fold(x) === fold(t))) setTeam([...crew, t].join(', ')); setTeamDraft(''); setTeamType(false) }
-    const teamOpts = useMemo(() => [...new Set(tasks.map(t => (t.subcontractor || '').trim()).filter(Boolean))].slice(0, 20), [tasks])
+    const { names: setTeams } = useProjectTeams(projectId)
+    const teamOpts = useMemo(() => setTeams.length ? setTeams : [...new Set(tasks.map(t => (t.subcontractor || '').trim()).filter(Boolean))].slice(0, 20), [tasks, setTeams])
     const [teamType, setTeamType] = useState(false)
     const [ticked, setTicked] = useState(0)        // số hạng mục vừa được tick xong bên Tiến độ
     const [stOpen, setStOpen] = useState('')      // id dòng đang mở chọn trạng thái

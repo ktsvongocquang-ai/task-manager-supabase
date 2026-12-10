@@ -1,3 +1,5 @@
+import { ProjectSetup } from './ProjectSetup'
+import { Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { lazyComp } from '../../utils/lazyComp'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -41,6 +43,7 @@ export const SiteHome = () => {
     } = useSiteData()
 
     const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+    const [setupOpen, setSetupOpen] = useState<'teams' | 'task' | null>(null)
     // Bản gọn: vào dự án là thấy Bảng hạng mục trước (tiến độ, lỗi, công, chi phí theo từng hạng mục).
     const [tab, setTab] = useState<Tab | null>('hangmuc')
     // undefined = vào tab Nhật ký chỉ xem danh sách (form đóng) — chỉ set thành 'full'/'photo'/'note'
@@ -120,7 +123,9 @@ export const SiteHome = () => {
     const selectedProject = visibleProjects.find(p => p.id === selectedProjectId)
     // Công trình đã nối Google Sheet: mọi tab chỉ dùng hạng mục của Sheet (+ hạng mục cũ còn lỗi để không mất dấu) — chụp lỗi/ghi nhanh không gắn nhầm vào hạng mục mẫu cũ.
     const sheetLinked = tasks.filter(t => (t.tags || []).includes('sheet')).length
-    const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => (t.tags || []).includes('sheet') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
+    // Hạng mục thêm tay trong app (thẻ 'app') là hạng mục thật như của Sheet — không bị coi là mẫu cũ.
+    const isPlan = (t: { tags?: string[] | null }) => (t.tags || []).includes('sheet') || (t.tags || []).includes('app')
+    const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => isPlan(t) || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
 
     useEffect(() => {
         if (!isRestrictedRole || !profile?.id) { setAssignedProjectIds(null); return }
@@ -401,6 +406,8 @@ export const SiteHome = () => {
 
     return (
         <div className="space-y-5 pb-24 lg:pb-0 px-3 sm:px-4 pt-3 max-w-3xl mx-auto w-full">
+            {setupOpen && selectedProjectId && <ProjectSetup projectId={selectedProjectId} projectName={selectedProject?.name || ''} tasks={tasks} initial={setupOpen}
+                onClose={() => setSetupOpen(null)} onChanged={() => loadProjectDetails(selectedProjectId)} />}
             {/* Trang chủ kiểu IKI */}
             <div className="bg-white border border-slate-200 rounded-2xl p-5">
                 <div className="flex items-center gap-2 mb-3">
@@ -424,6 +431,12 @@ export const SiteHome = () => {
                             <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                     </select>
+                    {canManage && !showOverview && selectedProjectId && (
+                        <button onClick={() => setSetupOpen('teams')} title="Thiết lập công trình: đội thi công, hạng mục" aria-label="Thiết lập công trình"
+                            className="flex items-center justify-center gap-1.5 h-10 px-3 bg-white border border-slate-300 hover:border-slate-400 text-slate-700 rounded-xl shrink-0 text-[13px] font-semibold">
+                            <Settings2 size={16} /><span className="hidden sm:inline">Thiết lập</span>
+                        </button>
+                    )}
                     {isAdmin && !showOverview && selectedProjectId && (
                         <button
                             onClick={() => setShowMemberModal(true)}
@@ -621,8 +634,8 @@ export const SiteHome = () => {
 
                     {tab === 'progress' && lean && !ganttOpen && (
                         <div className="mt-3 space-y-2">
-                            {canManage && <div className="flex justify-end"><SheetConnect projectId={selectedProjectId} linked={sheetLinked}
-                                oldIds={sheetLinked ? tasks.filter(t => !(t.tags || []).includes('sheet') && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
+                            {canManage && <div className="flex justify-end gap-2"><button type="button" onClick={() => setSetupOpen('task')} className="px-3 min-h-[40px] rounded-xl bg-slate-900 text-white text-[13px] font-bold flex items-center gap-1.5"><Plus size={15} />Hạng mục</button><SheetConnect projectId={selectedProjectId} linked={sheetLinked}
+                                oldIds={sheetLinked ? tasks.filter(t => !isPlan(t) && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
                                 onCleaned={() => loadProjectDetails(selectedProjectId)} /></div>}
                             <HangMucTab
                                 projectId={selectedProjectId}

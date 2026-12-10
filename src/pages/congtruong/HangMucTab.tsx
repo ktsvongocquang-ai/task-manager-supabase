@@ -1,3 +1,4 @@
+import { useProjectTeams } from './projectTeams'
 import { saveTaskFields, startWriteSync } from './writeQueue'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
@@ -85,7 +86,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const engineerId = useAuthStore(s => s.profile?.id) || null
     const today = todayLocal()
     const allIss = tasks.flatMap(t => asIssues(t))
-    const teamOpts = distinctValues([...allIss.map(i => i.team), ...tasks.map(t => t.subcontractor)], DEFAULT_TEAMS)
+    // Công trình đã khai đội (Thiết lập) → chỉ bày đúng các đội đó (+ đội đang có lỗi để không mất dấu). Chưa khai → như cũ.
+    const { names: setTeams } = useProjectTeams(projectId)
+    const teamOpts = setTeams.length ? distinctValues([...setTeams, ...allIss.map(i => i.team)]) : distinctValues([...allIss.map(i => i.team), ...tasks.map(t => t.subcontractor)], DEFAULT_TEAMS)
     const floorOpts = distinctValues(allIss.map(i => i.floor), DEFAULT_FLOORS)
 
     const [reloadKey, setReloadKey] = useState(0)
