@@ -63,7 +63,7 @@ async function login() {
       if (ev.type === 0) { await publish({ status: 'Chờ quét mã QR', qr: ev.data?.image || null, logged_in: false }); log('Có mã QR mới.'); }
       else if (ev.type === 1 || ev.type === 3) {      // hết hạn / bị từ chối → xin mã mới
         await publish({ status: ev.type === 1 ? 'Mã QR hết hạn, đang lấy mã mới…' : 'Bị từ chối trên điện thoại, đang lấy mã mới…', qr: null });
-        if (ev.actions?.retry) ev.actions.retry(); else setTimeout(() => process.exit(1), 500);
+        setTimeout(() => process.exit(1), 300);   // thoát để Docker chạy lại → mã QR mới sau vài giây (gọn hơn retry của thư viện)
       }
       else if (ev.type === 2) await publish({ status: `Đã quét bởi ${ev.data?.display_name || 'tài khoản Zalo'} — bấm xác nhận trên điện thoại`, account: ev.data?.display_name || null });
       else if (ev.type === 4) { await saveSession(ev.data); log('Đã lưu phiên đăng nhập.'); }
