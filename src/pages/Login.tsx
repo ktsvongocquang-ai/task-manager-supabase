@@ -24,14 +24,17 @@ export const Login = () => {
         setLoading(true)
         setErrorMsg('')
 
+        // Tài khoản tạo nhanh không có email: gõ tên đăng nhập (vd "thang") → đổi thành email nội bộ.
+        const raw = email.trim()
+        const loginEmail = raw.includes('@') ? raw : raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, '') + '@sdqh.local'
         const { error } = await supabase.auth.signInWithPassword({
-            email,
+            email: loginEmail,
             password,
         })
 
         if (error) {
             if (error.message.includes('Invalid login credentials')) {
-                setErrorMsg('Sai email hoặc mật khẩu. Vui lòng thử lại.')
+                setErrorMsg('Sai tên đăng nhập/email hoặc mật khẩu. Vui lòng thử lại.')
             } else {
                 setErrorMsg(error.message)
             }
@@ -75,13 +78,13 @@ export const Login = () => {
 
                 <form onSubmit={handleLogin} className="space-y-5">
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Email đăng nhập</label>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">Email hoặc tên đăng nhập</label>
                         <input
-                            type="email"
+                            type="text" autoCapitalize="none" autoCorrect="off"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             className="w-full rounded-lg border-slate-300 bg-white/50 px-4 py-2.5 text-sm focus:border-[#7A1216] focus:ring-2 focus:ring-red-200 outline-none transition-all shadow-sm"
-                            placeholder="VD: admin@congty.com"
+                            placeholder="Email hoặc tên đăng nhập (vd: thang)"
                             required
                         />
                     </div>

@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     const caller = who.user;
     const { data: callerProfile } = await supabaseAdmin.from('profiles').select('role').eq('id', caller.id).maybeSingle();
     const role = callerProfile?.role || '';
-    const ADMIN_ONLY = ['update_password', 'create_user', 'update_email'];
+    const ADMIN_ONLY = ['update_password', 'create_user', 'update_email', 'quick_create_users'];
     const MANAGER = ['send_zalo_message', 'save_settings'];
     if (ADMIN_ONLY.includes(action) && role !== 'Admin') return res.status(403).json({ error: 'Chỉ Admin được quản lý tài khoản' });
     if (MANAGER.includes(action) && !/^(Admin|Quản lý)/.test(role)) return res.status(403).json({ error: 'Chỉ Admin/Quản lý dùng được chức năng này' });
@@ -84,6 +84,36 @@ export default async function handler(req, res) {
 
             if (error) throw error;
             return res.status(200).json({ success: true, user: data.user });
+        }
+
+        // Tạo nhanh nhiều tài khoản KHÔNG cần email thật: mỗi người 1 tên đăng nhập (vd "thang"), dùng chung 1 mật khẩu ban đầu.
+        // Bên trong vẫn là tài khoản Supabase với email nội bộ <tên>@sdqh.local (không gửi thư đi đâu).
+        else if (action === 'quick_create_users') {
+            const { names, password, role = 'Giám Sát', position = null, construction_project_id = null } = payload || {};
+            const list = [...new Set((Array.isArray(names) ? names : []).map(n => String(n || '').trim()).filter(Boolean))].slice(0, 20);
+            if (!list.length) return res.status(400).json({ error: 'Chưa nhập tên' });
+            if (!password || String(password).length < 6) return res.status(400).json({ error: 'Mật khẩu cần ít nhất 6 ký tự' });
+            if (!['Giám Sát', 'Quản lý thi công', 'Quản lý thiết kế', 'Thiết kế', 'Sale', 'Marketing'].includes(role)) return res.status(400).json({ error: 'Vai trò không hợp lệ' });
+            const slug = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, '');
+            const { data: taken } = await supabaseAdmin.from('profiles').select('email, staff_id');
+            const emails = new Set((taken || []).map(p => String(p.email || '').toLowerCase()));
+            const staffIds = new Set((taken || []).map(p => p.staff_id));
+            const out = [];
+            for (const name of list) {
+                const base = slug(name);
+                if (!base) { out.push({ name, ok: false, error: 'Tên không hợp lệ' }); continue; }
+                let user = base, k = 1;
+                while (emails.has(`${user}@sdqh.local`)) user = base + (++k);
+                const email = `${user}@sdqh.local`;
+                let staff_id; do { staff_id = 'NV' + String(Math.floor(Math.random() * 9000) + 1000); } while (staffIds.has(staff_id));
+                const { data, error } = await supabaseAdmin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: name } });
+                if (error) { out.push({ name, ok: false, error: error.message }); continue; }
+                const { error: pe } = await supabaseAdmin.from('profiles').upsert({ id: data.user.id, staff_id, full_name: name, email, role, position, construction_project_id }, { onConflict: 'id' });
+                if (pe) { await supabaseAdmin.auth.admin.deleteUser(data.user.id).catch(() => {}); out.push({ name, ok: false, error: pe.message }); continue; }
+                emails.add(email); staffIds.add(staff_id);
+                out.push({ name, ok: true, username: user });
+            }
+            return res.status(200).json({ success: true, users: out });
         }
 
         else if (action === 'update_email') {

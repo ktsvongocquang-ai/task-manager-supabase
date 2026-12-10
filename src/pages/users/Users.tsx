@@ -1,3 +1,4 @@
+import { QuickCreateUsers } from './QuickCreateUsers'
 import { adminHeaders } from '../../services/adminApi'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../services/supabase'
@@ -23,6 +24,7 @@ export const Users = () => {
 
     const [search, setSearch] = useState('')
     const [showMatrix, setShowMatrix] = useState(false)
+    const [quickOpen, setQuickOpen] = useState(false)
 
     useEffect(() => {
         fetchProfiles()
@@ -257,6 +259,11 @@ export const Users = () => {
                     />
                 </div>
                 {_profile?.role === 'Admin' && (
+                    <button onClick={() => setQuickOpen(true)} className="w-full sm:w-auto bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm flex items-center justify-center gap-2">
+                        <UserPlus size={18} />Tạo nhanh (không cần email)
+                    </button>
+                )}
+                {_profile?.role === 'Admin' && (
                     <button
                         onClick={openAddModal}
                         className="w-full sm:w-auto bg-primary hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium shadow-sm transition-all flex items-center justify-center gap-2"
@@ -293,6 +300,7 @@ export const Users = () => {
             )}
 
             {/* Modal */}
+            {quickOpen && <QuickCreateUsers projects={constructionProjects} onClose={() => setQuickOpen(false)} onDone={fetchProfiles} />}
             {showModal && (
                 <AddEditUserModal
                     isEditing={!!editingProfile}
