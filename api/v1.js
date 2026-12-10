@@ -170,14 +170,17 @@ export default async function handler(req, res) {
       return send(res, 404, { error: 'Không có job này' });
     }
 
-    // Báo cáo tối cho CEO: Admin xem trước (GET) hoặc tự gửi thử cho chính mình (POST).
+    // Báo cáo tối cho CEO: Admin / Quản lý thi công xem trước (GET), gửi cho chính mình (POST) hoặc gửi ngay cho các Admin như lịch 18:30 (POST ?all=1).
     if (route === 'report/ceo-brief') {
       const user = await authenticateUser(req);
       const { data: prof } = await db().from('profiles').select('role').eq('id', user.id).maybeSingle();
-      if (prof?.role !== 'Admin') return send(res, 403, { error: 'Chỉ Admin xem được báo cáo này' });
+      if (!['Admin', 'Quản lý thi công'].includes(prof?.role)) return send(res, 403, { error: 'Chỉ Admin và Quản lý thi công xem được báo cáo này' });
       const b = await ceoBrief({ date: query.date });
-      if (method === 'POST') { const r = await notifyPerson(user.id, b.text); return send(res, 200, { ...b, gui: r.skipped ? { ok: false, ly_do: r.reason || 'Tài khoản chưa liên kết Telegram/Zalo' } : { ok: true, kenh: r.channel } }); }
-      return send(res, 200, b);
+      if (method !== 'POST') return send(res, 200, b);
+      if (limited('brief:' + user.id)) return send(res, 429, { error: 'Gửi quá nhiều, thử lại sau 1 phút' });
+      if (bool(query.all)) { const r = await runCeoBrief({ force: true }); return send(res, 200, { ...b, gui: { ok: r.sent.length > 0, toi: r.sent, kenh: 'zalo', ly_do: r.sent.length ? undefined : 'Không Admin nào nhận được: ' + (r.ly_do || 'chưa liên kết Zalo') } }); }
+      const r = await notifyPerson(user.id, b.text);
+      return send(res, 200, { ...b, gui: r.skipped ? { ok: false, ly_do: r.reason || 'Tài khoản chưa liên kết Zalo' } : { ok: true, kenh: r.channel } });
     }
 
     // App báo đã gửi báo cáo chủ nhà cho 1 buổi (để lịch nhắc không nhắn nữa).
