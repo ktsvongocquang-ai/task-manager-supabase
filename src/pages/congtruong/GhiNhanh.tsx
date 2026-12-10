@@ -337,10 +337,12 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const sugTm = live(tmrw).filter(n => !tm.some(x => x.toLowerCase().includes(n.toLowerCase()))).slice(0, 8)
     /** Gõ vài chữ (có/không dấu) → tối đa 5 hạng mục khớp trong bảng tiến độ, bỏ cái đã có trong danh sách. */
     const match = (q: string, have: string[]) => { const f = fold(q.trim()); if (f.length < 2) return []; const got = new Set(have.map(x => fold(x))); return [...new Set(tasks.map(t => t.name))].filter(n => fold(n).includes(f) && !got.has(fold(n)) && fold(n) !== f).slice(0, 5) }
+    const ST_SHORT: Record<string, string> = { 'Hoàn thành': 'Xong', 'Đang hoàn thiện': 'Hoàn thiện', 'Đang thi công': 'Đang làm' }
     const TEAM_KEY = 'dqh.bc.team.' + projectId
     const [team, setTeam] = useState(() => { try { return localStorage.getItem(TEAM_KEY) || '' } catch { return '' } })
     const teamOpts = useMemo(() => [...new Set(tasks.map(t => (t.subcontractor || '').trim()).filter(Boolean))].slice(0, 20), [tasks])
-    const [moreSug, setMoreSug] = useState(false)
+    const [teamType, setTeamType] = useState(false)
+    const [stOpen, setStOpen] = useState('')      // id dòng đang mở chọn trạng thái
     /** Sau khi gửi chữ: bước 2 gửi ảnh (Zalo hay bỏ chữ nếu gửi chung với ảnh, nên tách 2 lần như cách giám sát vẫn làm). */
     const [step2, setStep2] = useState(false)
     // Ảnh thêm từ thư viện máy (ngoài ảnh đã chụp trong app)
@@ -506,44 +508,44 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const pickAud = (v: Audience) => { setAud(v); setMsg('') }
     const lastMain = lastFull?.main_workers, lastSub = lastFull?.sub_workers
     const numBox = (label: string, v: string, set: (x: string) => void) => (
-        <div className="text-[12px] font-semibold text-slate-500">{label}
-            <div className="mt-1 flex items-stretch rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <button type="button" aria-label={'Bớt ' + label} onClick={() => set(String(Math.max(0, Number(v || 0) - 1)))} className="w-11 text-xl text-slate-600 border-r border-slate-200">−</button>
-                <input inputMode="numeric" value={v} onChange={e => set(e.target.value.replace(/\D/g, ''))} placeholder="0" className="flex-1 min-w-0 px-1 py-2.5 text-center text-base text-slate-900 font-normal outline-none" />
-                <button type="button" aria-label={'Thêm ' + label} onClick={() => set(String(Number(v || 0) + 1))} className="w-11 text-xl text-slate-600 border-l border-slate-200">+</button>
-            </div>
+        <div className="flex-1 min-w-0 flex items-stretch rounded-lg border border-slate-200 bg-white overflow-hidden">
+            <button type="button" aria-label={'Bớt thợ ' + label} onClick={() => set(String(Math.max(0, Number(v || 0) - 1)))} className="w-8 text-lg text-slate-600">−</button>
+            <input inputMode="numeric" aria-label={'Thợ ' + label} value={v} onChange={e => set(e.target.value.replace(/\D/g, ''))} placeholder={label} className="flex-1 min-w-0 py-1.5 text-center text-[15px] text-slate-900 outline-none placeholder:text-slate-400 placeholder:text-[12px]" />
+            <button type="button" aria-label={'Thêm thợ ' + label} onClick={() => set(String(Number(v || 0) + 1))} className="w-8 text-lg text-slate-600">+</button>
         </div>
     )
+    // Thợ: 1 hàng. Chưa nhập mà hôm trước có số → hiện nút lấy lại số cũ ngay trong hàng.
     const workersBlock = (
-                <div>
-                    <div className="grid grid-cols-2 gap-2">{numBox('Thợ chính', main, setMain)}{numBox('Thợ phụ', sub, setSub)}</div>
-                    {!main && !sub && (lastMain != null || lastSub != null) && <button type="button" onClick={() => { setMain(String(lastMain ?? '')); setSub(String(lastSub ?? '')) }}
-                        className="mt-1.5 px-3 min-h-[36px] rounded-full border border-slate-200 bg-white text-[13px] text-slate-700">Như lần trước: {lastMain ?? 0} chính · {lastSub ?? 0} phụ</button>}
+                <div className="flex items-center gap-1.5">
+                    <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Thợ</span>
+                    {numBox('chính', main, setMain)}{numBox('phụ', sub, setSub)}
+                    {!main && !sub && (lastMain != null || lastSub != null) && <button type="button" aria-label="Như lần trước" onClick={() => { setMain(String(lastMain ?? '')); setSub(String(lastSub ?? '')) }}
+                        className="shrink-0 px-2 min-h-[36px] rounded-lg border border-slate-200 bg-white text-[12px] text-slate-700">↺ {lastMain ?? 0}+{lastSub ?? 0}</button>}
                 </div>
     )
     const ratingCls = (r: string, on: boolean) => on ? (r === 'Tốt' ? 'bg-emerald-700 text-white border-emerald-700 font-semibold' : r === 'Kém' ? 'bg-rose-700 text-white border-rose-700 font-semibold' : 'bg-amber-600 text-white border-amber-600 font-semibold') : 'bg-white text-slate-700 border-slate-200'
     const allGood = RATING_KEYS.every(([k]) => ratings[k] === 'Tốt')
-    const wxBlock = (
-                <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 space-y-2">
-                    {(['sang', 'chieu'] as const).map(k => (
-                        <div key={k} className="flex items-center gap-1.5">
-                            <span className="w-[72px] shrink-0 text-[12px] font-semibold text-slate-500">Trời {k === 'sang' ? 'sáng' : 'chiều'}</span>
-                            {WEATHER.map(w => <button key={w} type="button" aria-pressed={weather[k] === w} onClick={() => setWeather(x => ({ ...x, [k]: x[k] === w ? '' : w }))} className={`flex-1 px-2 min-h-[40px] rounded-lg text-sm border ${weather[k] === w ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{w}</button>)}
-                        </div>
-                    ))}
-                    <div className="flex items-center gap-1.5">
-                        <span className="w-[72px] shrink-0 text-[12px] font-semibold text-slate-500">Tình hình</span>
-                        <button type="button" aria-pressed={allGood && !wxOpen} onClick={() => { setRatings(Object.fromEntries(RATING_KEYS.map(([k]) => [k, 'Tốt']))); setWxOpen(false) }} className={`flex-1 px-2 min-h-[40px] rounded-lg text-sm border ${ratingCls('Tốt', allGood && !wxOpen)}`}>Tốt cả 4 mục</button>
-                        <button type="button" aria-pressed={wxOpen || (!ratingsUnset(ratings) && !allGood)} onClick={() => { setRatings(r => ratingsUnset(r) ? Object.fromEntries(RATING_KEYS.map(([k]) => [k, 'Tốt'])) : r); setWxOpen(true) }} className={`flex-1 px-2 min-h-[40px] rounded-lg text-sm border ${ratingCls('Trung bình', wxOpen || (!ratingsUnset(ratings) && !allGood))}`}>Có vấn đề</button>
-                    </div>
-                    {(wxOpen || (!ratingsUnset(ratings) && !allGood)) && RATING_KEYS.map(([k, label]) => (
-                        <div key={k} className="flex items-center gap-1.5">
-                            <span className="w-[72px] shrink-0 text-[12px] font-semibold text-slate-500">{label}</span>
-                            {RATING.map(r => <button key={r} type="button" aria-pressed={ratings[k] === r} onClick={() => setRatings(x => ({ ...x, [k]: r }))} className={`flex-1 px-2 min-h-[40px] rounded-lg text-sm border ${ratingCls(r, ratings[k] === r)}`}>{r}</button>)}
-                        </div>
-                    ))}
+    const hasIssue = !ratingsUnset(ratings) && !allGood
+    // Thời tiết: 1 hàng, áp cho buổi đang chọn (cả ngày → cả sáng lẫn chiều).
+    const wxKeys: ('sang' | 'chieu')[] = aud === 'khach' ? (session === 'sang' ? ['sang'] : session === 'chieu' ? ['chieu'] : ['sang', 'chieu']) : ['sang', 'chieu']
+    const wxOn = (w: string) => wxKeys.every(k => weather[k] === w)
+    const wxBlock = (<>
+                <div className="flex items-center gap-1.5">
+                    <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Trời</span>
+                    {WEATHER.map(w => <button key={w} type="button" aria-pressed={wxOn(w)} onClick={() => setWeather(x => ({ ...x, ...Object.fromEntries(wxKeys.map(k => [k, wxOn(w) ? '' : w])) }))} className={`px-3 min-h-[36px] rounded-full text-[13px] border ${wxOn(w) ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{w}</button>)}
                 </div>
-    )
+                <div className="flex items-center gap-1.5">
+                    <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Tình hình</span>
+                    <button type="button" aria-pressed={allGood && !wxOpen} onClick={() => { setRatings(Object.fromEntries(RATING_KEYS.map(([k]) => [k, 'Tốt']))); setWxOpen(false) }} className={`px-3 min-h-[36px] rounded-full text-[13px] border ${ratingCls('Tốt', allGood && !wxOpen)}`}>Tốt</button>
+                    <button type="button" aria-pressed={wxOpen || hasIssue} onClick={() => { setRatings(r => ratingsUnset(r) ? Object.fromEntries(RATING_KEYS.map(([k]) => [k, 'Tốt'])) : r); setWxOpen(true) }} className={`px-3 min-h-[36px] rounded-full text-[13px] border ${ratingCls('Trung bình', wxOpen || hasIssue)}`}>Có vấn đề</button>
+                </div>
+                {(wxOpen || hasIssue) && RATING_KEYS.map(([k, label]) => (
+                    <div key={k} className="flex items-center gap-1.5">
+                        <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">{label}</span>
+                        {RATING.map(r => <button key={r} type="button" aria-pressed={ratings[k] === r} onClick={() => setRatings(x => ({ ...x, [k]: r }))} className={`px-3 min-h-[36px] rounded-full text-[13px] border ${ratingCls(r, ratings[k] === r)}`}>{r}</button>)}
+                    </div>
+                ))}
+    </>)
     const footer = aud === 'khach' ? (
         step2 ? <>
             <button onClick={() => setStep2(false)} disabled={!!busy} className="px-4 py-3.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold">Xong</button>
@@ -579,22 +581,25 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                 {step2 && <div className="px-3 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[14px] text-emerald-900">
                     <b>Chữ đã gửi.</b> Bấm <b>Bước 2</b> ở dưới, chọn lại đúng nhóm Zalo để gửi {photoCount} ảnh.
                 </div>}
-                <div className="flex gap-1.5">
-                    {(['sang', 'chieu', 'ca_ngay'] as Session[]).map(s => (
-                        <button key={s} type="button" onClick={() => pickSession(s)}
-                            className={`px-3.5 min-h-[40px] rounded-full text-sm border ${session === s ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'}`}>{SESSION_LABEL[s].replace('buổi ', '').replace('trong ngày', 'cả ngày')}</button>
-                    ))}
+                <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 space-y-2">
+                    <div className="flex items-center gap-1.5">
+                        <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Buổi</span>
+                        {(['sang', 'chieu', 'ca_ngay'] as Session[]).map(s => (
+                            <button key={s} type="button" aria-pressed={session === s} onClick={() => pickSession(s)} className={`px-3 min-h-[36px] rounded-full text-[13px] border ${session === s ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{SESSION_LABEL[s].replace('buổi ', '').replace('trong ngày', 'cả ngày')}</button>
+                        ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <span className="w-14 shrink-0 text-[12px] font-semibold text-slate-500">Tổ đội</span>
+                        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+                            {teamOpts.slice(0, 6).map(t => <button key={t} type="button" aria-pressed={team === t} onClick={() => { setTeam(team === t ? '' : t); setTeamType(false) }} className={`shrink-0 px-3 min-h-[36px] rounded-full text-[13px] border ${team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
+                            {(teamType || !teamOpts.length || (!!team && !teamOpts.slice(0, 6).includes(team)))
+                                ? <input autoFocus={teamType} value={teamOpts.slice(0, 6).includes(team) ? '' : team} onChange={e => setTeam(e.target.value)} placeholder="Gõ tên tổ" className="shrink-0 w-32 px-3 min-h-[36px] rounded-full border border-slate-300 text-[13px] bg-white text-slate-900 outline-none" />
+                                : <button type="button" onClick={() => { setTeam(''); setTeamType(true) }} className="shrink-0 px-3 min-h-[36px] rounded-full border border-dashed border-slate-300 text-[13px] text-slate-600">+ Khác</button>}
+                        </div>
+                    </div>
+                    {workersBlock}
+                    {wxBlock}
                 </div>
-
-                <label className="block text-[12px] font-semibold text-slate-500">Tổ đội thi công
-                    <input value={team} onChange={e => setTeam(e.target.value)} placeholder="Gõ tên tổ đội hoặc chọn bên dưới" className="mt-1 w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base bg-white text-slate-900" />
-                </label>
-                {teamOpts.length > 0 && <div className="flex flex-wrap gap-1.5 -mt-1.5">
-                    {teamOpts.filter(t => !team || fold(t).includes(fold(team))).slice(0, 6).map(t => <button key={t} type="button" aria-pressed={team === t} onClick={() => setTeam(team === t ? '' : t)}
-                        className={`px-3 min-h-[36px] rounded-full text-[13px] border ${team === t ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white text-slate-700 border-slate-200'}`}>{t}</button>)}
-                </div>}
-                {workersBlock}
-                {wxBlock}
 
                 <div>
                     <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">ẢNH THI CÔNG{photoCount ? ` · ${photoCount} ảnh` : ''}{clientPhotos.length ? ' · chạm để bỏ' : ''}</p>
@@ -613,18 +618,20 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                 </div>
 
                 <div>
-                    <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">VIỆC ĐÃ LÀM · gõ hoặc chọn, rồi chạm trạng thái</p>
+                    <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">VIỆC ĐÃ LÀM</p>
                     <div className="bg-white rounded-xl border border-slate-200">
                         {items.map(it => (
                             <div key={it.id} className="px-2.5 py-1.5 border-t border-slate-100 first:border-0">
                               <div className="w-full flex items-center gap-1.5">
                                 <input value={it.text} onChange={e => edit(l => l.map(x => x.id === it.id ? { ...x, text: e.target.value } : x))} className="flex-1 min-w-0 py-2 text-[15px] text-slate-900 bg-transparent outline-none" />
+                                <button type="button" aria-expanded={stOpen === it.id} onClick={() => setStOpen(stOpen === it.id ? '' : it.id)}
+                                    className={`shrink-0 px-2.5 min-h-[32px] rounded-full text-[12px] border ${it.st === 'Hoàn thành' ? 'bg-emerald-700 text-white border-emerald-700 font-bold' : it.st ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-500 border-dashed border-slate-300'}`}>{ST_SHORT[it.st] || 'Trạng thái'}</button>
                                 <button type="button" aria-label="Bỏ dòng" onClick={() => edit(l => l.filter(x => x.id !== it.id))} className="shrink-0 w-9 h-9 flex items-center justify-center text-slate-400"><X className="w-4 h-4" /></button>
                               </div>
-                              <div className="flex gap-1.5 pb-1">
-                                {WORK_STATUS.map(st => <button key={st} type="button" aria-pressed={it.st === st} onClick={() => edit(l => l.map(x => x.id === it.id ? { ...x, st: x.st === st ? '' : st } : x))}
-                                    className={`px-2.5 min-h-[34px] rounded-full text-[12px] border ${it.st === st ? (st === 'Hoàn thành' ? 'bg-emerald-700 text-white border-emerald-700 font-bold' : 'bg-amber-100 text-amber-900 border-amber-300 font-bold') : 'bg-white text-slate-600 border-slate-200'}`}>{st}</button>)}
-                              </div>
+                              {stOpen === it.id && <div className="flex gap-1.5 pb-1.5">
+                                {WORK_STATUS.map(st => <button key={st} type="button" aria-pressed={it.st === st} onClick={() => { edit(l => l.map(x => x.id === it.id ? { ...x, st: x.st === st ? '' : st } : x)); setStOpen('') }}
+                                    className={`flex-1 px-2 min-h-[36px] rounded-lg text-[12px] border ${it.st === st ? 'bg-slate-900 text-white border-slate-900 font-bold' : 'bg-white text-slate-700 border-slate-200'}`}>{st}</button>)}
+                              </div>}
                             </div>
                         ))}
                         <div className="w-full flex items-center gap-1.5 px-2.5 py-1.5 border-t border-slate-100 first:border-0">
@@ -635,17 +642,13 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                     {match(draft, items.map(i => i.text)).length > 0 && <div className="mt-1 bg-white rounded-xl border border-slate-300 shadow-sm">
                         {match(draft, items.map(i => i.text)).map(n => <button key={n} type="button" onClick={() => { addItem(n); setDraft('') }} className="w-full px-3 py-2.5 text-left text-[14px] text-slate-800 border-t border-slate-100 first:border-0 truncate">{n}</button>)}
                     </div>}
-                    {sugToday.length > 0 && <div className="mt-2 bg-white rounded-xl border border-slate-200">
-                        <p className="px-3 pt-2 text-[12px] text-slate-500">Hạng mục đang chạy hôm nay (theo bảng tiến độ)</p>
-                        {(moreSug ? sugToday : sugToday.slice(0, 3)).map(n => <button key={n} type="button" onClick={() => addItem(n)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left border-t border-slate-100 first:border-0">
-                            <span className="flex-1 min-w-0 text-[14px] text-slate-800 truncate">{n}</span><span className="shrink-0 text-[13px] font-bold text-emerald-700">+ Thêm</span>
-                        </button>)}
-                        {sugToday.length > 3 && <button type="button" onClick={() => setMoreSug(v => !v)} className="w-full py-2 text-[13px] font-semibold text-slate-600 border-t border-slate-100">{moreSug ? 'Thu gọn' : `Xem thêm ${sugToday.length - 3} hạng mục`}</button>}
+                    {sugToday.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {sugToday.slice(0, 6).map(n => <button key={n} type="button" onClick={() => addItem(n)} className="max-w-full truncate px-3 min-h-[34px] rounded-full border border-slate-200 bg-white text-[13px] text-slate-700">+ {n}</button>)}
                     </div>}
                 </div>
 
                 <div>
-                    <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">DỰ KIẾN NGÀY MAI (theo bảng tiến độ)</p>
+                    <p className="text-[12px] font-bold tracking-wide text-slate-500 mb-1.5">DỰ KIẾN NGÀY MAI</p>
                     <div className="bg-white rounded-xl border border-slate-200">
                         {tm.map((x, k) => (
                             <div key={k} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 border-t border-slate-100 first:border-0">
@@ -653,14 +656,14 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
                                 <button type="button" aria-label="Bỏ dòng" onClick={() => setTm(l => l.filter((_, q) => q !== k))} className="shrink-0 w-9 h-9 flex items-center justify-center text-slate-400"><X className="w-4 h-4" /></button>
                             </div>
                         ))}
-                        {sugTm.slice(0, 4).map(n => <button key={n} type="button" onClick={() => addTm('Tiếp tục ' + n.charAt(0).toLowerCase() + n.slice(1))} className="w-full flex items-center gap-2 px-3 py-2.5 text-left border-t border-slate-100 first:border-0">
-                            <span className="flex-1 min-w-0 text-[14px] text-slate-500 truncate">{n}</span><span className="shrink-0 text-[13px] font-bold text-emerald-700">+ Thêm</span>
-                        </button>)}
                         <div className="w-full flex items-center gap-1.5 px-2.5 py-1.5 border-t border-slate-100 first:border-0">
                             <input value={tmDraft} onChange={e => setTmDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { addTm(tmDraft); setTmDraft('') } }} placeholder="Gõ việc ngày mai…" className="flex-1 min-w-0 py-2 text-[15px] bg-transparent outline-none" />
                             {tmDraft.trim() ? <button type="button" onClick={() => { addTm(tmDraft); setTmDraft('') }} className="shrink-0 px-3 min-h-[36px] rounded-lg bg-slate-900 text-white text-[13px] font-bold">Thêm</button> : <VoiceButton label="" onText={t => addTm(t)} />}
                         </div>
                     </div>
+                    {sugTm.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {sugTm.slice(0, 6).map(n => <button key={n} type="button" onClick={() => addTm('Tiếp tục ' + n.charAt(0).toLowerCase() + n.slice(1))} className="max-w-full truncate px-3 min-h-[34px] rounded-full border border-slate-200 bg-white text-[13px] text-slate-700">+ {n}</button>)}
+                    </div>}
                     {match(tmDraft, tm).length > 0 && <div className="mt-1 bg-white rounded-xl border border-slate-300 shadow-sm">
                         {match(tmDraft, tm).map(n => <button key={n} type="button" onClick={() => { addTm(n); setTmDraft('') }} className="w-full px-3 py-2.5 text-left text-[14px] text-slate-800 border-t border-slate-100 first:border-0 truncate">{n}</button>)}
                     </div>}
@@ -675,8 +678,10 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
 
             {aud === 'congty' && <>
                 {existing && <p className="text-[13px] text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Hôm nay đã có nhật ký — lưu lần này sẽ cập nhật bản đó.</p>}
+                <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 space-y-2">
                 {workersBlock}
                 {wxBlock}
+                </div>
                 <div>
                     <div className="flex items-center justify-between mb-1.5"><p className="text-[12px] font-semibold text-slate-500">Việc đã làm</p><VoiceButton onText={s => setWork(t => appendSpoken(t, s))} /></div>
                     <textarea value={work} onChange={e => setWork(e.target.value)} rows={Math.min(8, Math.max(3, work.split('\n').length + 1))} className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-base sm:text-sm bg-white" />
