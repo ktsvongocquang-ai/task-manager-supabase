@@ -26,18 +26,22 @@ export const TeamBoard = () => {
     const [sending, setSending] = useState('')
     const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null)
     const [tick, setTick] = useState(0)
+    /** Ảnh vừa chọn hiện NGAY trên thẻ lỗi (chưa cần chờ máy chủ) — gửi chạy nền */
+    const [local, setLocal] = useState<Record<string, string>>({})
     /** Đội gửi ảnh sau khi sửa → lỗi chuyển "chờ giám sát kiểm". Ảnh nén trên máy trước khi gửi. */
     const sendFix = async (item: Item, file?: File) => {
         if (!file || sending) return
-        setSending(item.iid); setNote(null)
+        const preview = URL.createObjectURL(file)
+        setLocal(l => ({ ...l, [item.iid]: preview }))
+        setSending(item.iid); setNote({ id: item.iid, ok: true, text: `Đã nhận ảnh ${item.ma} — đang lưu lên…` })
         try {
-            const image = await compressImage(file, 1400, 0.72)
+            const image = await compressImage(file, 1280, 0.7)
             const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, image }) })
             const j = await r.json().catch(() => ({}))
             if (!r.ok) throw new Error(j.error || 'Không gửi được ảnh')
             setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma}. Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
             setTick(n => n + 1)
-        } catch (e) { setNote({ id: item.iid, ok: false, text: (e instanceof Error ? e.message : 'Không gửi được ảnh') + ' — thử lại.' }) }
+        } catch (e) { setLocal(l => { const n = { ...l }; delete n[item.iid]; return n }); setNote({ id: item.iid, ok: false, text: (e instanceof Error ? e.message : 'Không gửi được ảnh') + ' — thử lại.' }) }
         setSending('')
     }
 
@@ -120,18 +124,18 @@ export const TeamBoard = () => {
                                         <span className={`px-2 py-0.5 rounded text-[13px] font-bold text-white ${i.status === 'FIXING' ? 'bg-amber-600' : 'bg-rose-600'}`}>{i.ma}</span>
                                         {i.qua_han && <span className="text-[12px] font-bold text-rose-700">QUÁ HẠN</span>}
                                         {i.han && <span className="text-[12px] text-slate-600">Hạn {ddmm(i.han)}</span>}
-                                        <span className="text-[12px] text-slate-500 ml-auto">{i.status === 'FIXING' ? 'Đã báo sửa, chờ kiểm' : 'Chưa sửa'}</span>
+                                        <span className="text-[12px] text-slate-500 ml-auto">{i.status === 'FIXING' || local[i.iid] ? 'Đã báo sửa, chờ kiểm' : 'Chưa sửa'}</span>
                                     </div>
                                     <div className="mt-1.5 font-semibold text-slate-900 leading-snug">{i.mo_ta}</div>
                                     {i.vi_tri && <div className="text-sm font-semibold text-[#7A1216]">{i.vi_tri}</div>}
                                     <div className="text-[13px] text-slate-500">{[i.hang_muc === 'Chưa gán hạng mục' ? '' : i.hang_muc, all ? i.doi : ''].filter(Boolean).join(' · ')}</div>
                                     <div className="mt-2.5 flex items-center gap-2.5">
-                                        {i.anh_sua && <button onClick={() => setZoom(i.anh_sua)} className="shrink-0 relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 border border-amber-300">
-                                            <img src={thumbUrl(i.anh_sua, 200)} alt="Ảnh sau khi sửa" className="w-full h-full object-cover" onError={e => { const el = e.currentTarget; if (el.src !== i.anh_sua) el.src = i.anh_sua! }} />
-                                            <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center">Đã sửa</span>
+                                        {(local[i.iid] || i.anh_sua) && <button onClick={() => setZoom(local[i.iid] || i.anh_sua)} className="shrink-0 relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 border border-amber-300">
+                                            <img src={local[i.iid] || thumbUrl(i.anh_sua!, 200)} alt="Ảnh sau khi sửa" className="w-full h-full object-cover" onError={e => { const el = e.currentTarget; if (i.anh_sua && el.src !== i.anh_sua) el.src = i.anh_sua }} />
+                                            <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center">{sending === i.iid ? 'Đang lưu…' : 'Đã sửa'}</span>
                                         </button>}
-                                        <label className={`flex-1 min-h-[48px] rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${sending === i.iid ? 'bg-slate-200 text-slate-500' : i.anh_sua ? 'border border-slate-300 text-slate-700 bg-white' : 'bg-emerald-700 text-white'}`}>
-                                            {sending === i.iid ? 'Đang gửi ảnh…' : i.anh_sua ? 'Gửi lại ảnh khác' : 'Đã sửa — gửi ảnh'}
+                                        <label className={`flex-1 min-h-[48px] rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${local[i.iid] || i.anh_sua ? 'border border-slate-300 text-slate-700 bg-white' : 'bg-emerald-700 text-white'} ${sending ? 'opacity-60' : ''}`}>
+                                            {local[i.iid] || i.anh_sua ? 'Gửi lại ảnh khác' : 'Đã sửa — gửi ảnh'}
                                             <input type="file" accept="image/*" hidden disabled={!!sending} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFix(i, f) }} />
                                         </label>
                                     </div>

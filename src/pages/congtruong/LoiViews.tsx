@@ -365,7 +365,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 </div>
             </div>
         </div>}
-        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks.filter(t => !isGeneralTask(t))} floorOpts={opts.floors} areaOpts={opts.areas} defaultTeam={presetTeam} hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks.filter(t => !isGeneralTask(t))} floorOpts={opts.floors} areaOpts={opts.areas} defaultTeam={presetTeam} hint="Chụp lỗi. Cần mô tả thì giữ nút mic để nói — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         {directing && <div className="fixed inset-0 z-[85] bg-white flex flex-col items-center justify-center gap-3 text-slate-700">
             <Loader2 className="w-7 h-7 animate-spin text-[#7A1216]" /><p className="text-sm font-semibold">Đang lưu {groups.length > 1 ? `${groups.length} lỗi` : 'lỗi'}…</p>
