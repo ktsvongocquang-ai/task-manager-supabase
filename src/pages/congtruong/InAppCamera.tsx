@@ -57,23 +57,29 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const unavailable = useRef(onUnavailable)
     useEffect(() => { unavailable.current = onUnavailable }, [onUnavailable])
 
-    // Camera chỉ mở khi đang ở màn chụp. Sang màn Xem lại thì TẮT camera — iPhone khoá mic bàn phím khi trang còn giữ camera.
+    // Camera GIỮ CHẠY cả khi sang màn Xem lại: tắt rồi mở lại làm iPhone đổi đường tiếng → mic "đang nghe" mà không ra chữ, và còn hỏi lại quyền camera.
+    // Chỉ tắt camera khi người dùng chạm vào ô chữ ở màn Xem lại (iPhone khoá mic bàn phím khi trang còn giữ camera).
     const opened = useRef(false)
+    const camLive = () => !!stream.current && stream.current.getVideoTracks().some(t => t.readyState === 'live')
+    const stopCam = () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setReady(false) }
     useEffect(() => {
         if (review) return
         let dead = false
+        const attach = (s: MediaStream) => { if (video.current) { video.current.srcObject = s; video.current.play().catch(() => { /* bỏ qua */ }) } setReady(true) }
+        if (camLive()) { micLogNote('quay lại chụp: camera còn chạy, không mở lại'); attach(stream.current!); return }
+        micLogNote('mở camera')
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
             .then(s => {
                 if (dead) { s.getTracks().forEach(t => t.stop()); return }
                 stream.current = s; opened.current = true
-                if (video.current) { video.current.srcObject = s; video.current.play().catch(() => { /* bỏ qua */ }) }
-                setReady(true)
-                // Quay lại từ màn xem lại (đã có ảnh): mở mic ngay khi camera chạy xong, khỏi chờ cú chụp kế tiếp
+                attach(s)
+                // Camera vừa phải mở lại sau màn xem lại (đã có ảnh): mở mic ngay khi camera chạy xong
                 if (shotsRef.current.some(x => !x.gone)) setTimeout(() => { if (!dead) wake.current() }, 400)
             })
             .catch(() => { if (!dead && !opened.current) unavailable.current() })
-        return () => { dead = true; stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setReady(false) }
+        return () => { dead = true }
     }, [review])
+    useEffect(() => () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null }, [])
 
     const shoot = () => {
         const v = video.current
@@ -186,7 +192,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
-                <button onClick={() => { endTalk(); voice.rest(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
+                <button onClick={() => { endTalk(); if (!camLive()) voice.rest(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
                 <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
                 <button onClick={cancel} className={`h-10 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600 text-white' : 'w-10 bg-slate-100'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5 text-slate-600" />}</button>
             </div>
@@ -201,6 +207,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         </button>
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                             <textarea ref={el => { boxes.current[s.id] = el }} value={shown[s.id] ?? ''} onChange={e => { const v = e.target.value; setTalk(null); setEdits({ ...shown, [s.id]: v }) }}
+                                onFocus={() => { if (camLive()) { micLogNote('chạm ô chữ: tắt camera để dùng bàn phím'); stopCam() } }}
                                 rows={3} placeholder="Mô tả ảnh này…" className="w-full flex-1 px-2.5 py-2 border border-slate-200 rounded-lg text-base sm:text-sm resize-none" />
                             <div className="flex gap-1.5">
                                 <button type="button" onClick={() => toggleTalk(s.id)} className={`flex-1 py-3 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${talk?.id === s.id ? 'bg-rose-600 text-white' : 'border border-slate-300 text-slate-800 bg-white'}`}>
@@ -298,7 +305,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12d</button>
                 </div>
             </div>
 
