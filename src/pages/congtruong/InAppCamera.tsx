@@ -139,8 +139,9 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setFinishing(false); setReview(true)
     }
     /** Đang nói cho ảnh nào ở màn Xem lại: dùng tiếp lượt nghe đang chạy, chữ mới đổ vào ảnh đó. */
-    const [talk, setTalk] = useState<{ id: string; from: number; base: string } | null>(null)
-    const shown: Record<string, string> = talk ? { ...edits, [talk.id]: appendSpoken(talk.base, voice.between(talk.from, null).trim()) } : edits
+    const [talk, setTalk] = useState<{ id: string; from: number; base: string; snap?: string[] } | null>(null)
+    const heard = (t: { from: number; snap?: string[] }) => (t.snap ? voice.after(t.snap) : voice.between(t.from, null)).trim()
+    const shown: Record<string, string> = talk ? { ...edits, [talk.id]: appendSpoken(talk.base, heard(talk)) } : edits
     const endTalk = () => { if (talk) { setEdits(shown); setTalk(null) } }
     const toggleTalk = (id: string) => {
         if (talk?.id === id) { endTalk(); return }
@@ -160,7 +161,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     editsRef.current = edits
     const closeHold = () => {
         const t = talkRef.current
-        if (t) { const text = appendSpoken(t.base, voice.between(t.from, null).trim()); setEdits(e => ({ ...e, [t.id]: text })); setTalk(null) }
+        if (t) { const text = appendSpoken(t.base, heard(t)); setEdits(e => ({ ...e, [t.id]: text })); setTalk(null) }
         // KHÔNG tắt mic ở đây: trên iPhone, tắt lượt nghe khi camera đang chạy làm camera đen hình. Mic cứ nghe nền, nhưng chữ CHỈ được lấy trong lúc giữ nút.
     }
     const holdDown = (id: string | undefined) => {
@@ -169,7 +170,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; if (talkRef.current?.id === id) return }   // nhấn lại ngay: nói tiếp vào cùng ảnh
         if (talkRef.current) closeHold()
         micLogNote(`GIỮ nói ảnh ${id.slice(-4)}`)
-        setTalk({ id, from: voice.mark(), base: editsRef.current[id] || '' })   // mark() chạy ngay trong cú chạm để iPhone cho bật mic
+        const from = voice.mark()
+        setTalk({ id, from, base: editsRef.current[id] || '', snap: voice.snap() })   // mark() chạy ngay trong cú chạm để iPhone cho bật mic
     }
     const holdUp = () => {
         setHolding(false)
@@ -366,7 +368,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12h</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12i</button>
                 </div>
             </div>
 

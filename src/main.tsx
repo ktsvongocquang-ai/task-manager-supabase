@@ -24,7 +24,16 @@ const justOpened = () => {
   try { const k = 'dqh.sw.autoreload'; const last = Number(sessionStorage.getItem(k) || 0); if (Date.now() - last < 60000) return false; sessionStorage.setItem(k, String(Date.now())); } catch { return false; }
   return true;
 };
-const applyUpdateIfSafe = () => { if (updatePending && (document.visibilityState === 'hidden' || justOpened())) updateSW(true); };
+// Có bản mới mà chưa tự nạp được (đang dùng dở) → hiện 1 nút nhỏ để người dùng tự bấm cập nhật, khỏi phải đóng mở app 2 lần.
+const showUpdatePill = () => {
+  if (document.getElementById('dqh-update-pill')) return;
+  const b = document.createElement('button');
+  b.id = 'dqh-update-pill'; b.type = 'button'; b.textContent = 'Có bản mới · Chạm để cập nhật';
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:60;padding:10px 16px;border-radius:999px;border:0;background:#0f172a;color:#fff;font:600 13px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+  b.onclick = () => { b.textContent = 'Đang cập nhật…'; updateSW(true); };
+  document.body.appendChild(b);
+};
+const applyUpdateIfSafe = () => { if (!updatePending) return; if (document.visibilityState === 'hidden' || justOpened()) updateSW(true); else showUpdatePill(); };
 const updateSW = IS_PUBLIC ? (() => Promise.resolve()) as unknown as ReturnType<typeof registerSW> : registerSW({
   immediate: true,
   onNeedRefresh() {

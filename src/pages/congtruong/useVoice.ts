@@ -47,7 +47,7 @@ export function joinResults(list: string[]): string {
 const E = {
     rec: null as Rec | null, want: false, on: false, hint: '', diag: '',
     base: '', cur: '', baseSegs: [] as string[], curSegs: [] as string[],
-    sess: 0, quick: 0, wd: 0, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
+    sess: 0, quick: 0, wd: 1, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
     subs: new Set<() => void>(), activeStop: null as (() => void) | null,
 }
 /** HỘP ĐEN MIC — ghi lại mọi sự kiện mic trên máy thật để chẩn đoán (giữ 400 dòng gần nhất, lưu trên máy). */
@@ -135,7 +135,6 @@ function begin(): boolean {
 function engineMark(): number {
     E.want = true
     if (E.idle) { clearTimeout(E.idle); E.idle = null }
-    E.wd = 0
     if (!E.rec) { E.quick = 0; begin() }
     log(`mốc: mic=${E.rec ? 'bật' : 'TẮT'} từ=${words(full()).length} đoạn=${E.baseSegs.length + E.curSegs.length}`)
     // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → mốc theo SỐ TỪ; máy khác mỗi câu 1 đoạn → mốc theo đoạn
@@ -167,6 +166,18 @@ function engineWake() {
     E.want = true; E.wd = 0
     if (E.idle) { clearTimeout(E.idle); E.idle = null }
     if (!E.rec) { E.quick = 0; begin() }
+}
+/** GIỮ ĐỂ NÓI: chụp lại dòng chữ lúc nhấn nút… */
+function engineSnap(): string[] { return words(full()) }
+/**
+ * …và lấy phần chữ MỚI kể từ lúc nhấn. So theo các từ đầu còn giống nhau chứ không theo số từ:
+ * iPhone hay sửa/rút gọn chữ cũ, đếm số từ thì chữ mới bị "nuốt" cho tới khi nói đủ dài → cảm giác chữ xuống chậm.
+ */
+function engineAfter(snap: string[]): string {
+    const now = words(full())
+    let k = 0
+    while (k < snap.length && k < now.length && now[k] === snap[k]) k++
+    return now.slice(k).join(' ')
 }
 function engineOff() { log('tắt mic (không ai dùng 20s)'); E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
 function hold() { E.holders++; if (E.idle) { clearTimeout(E.idle); E.idle = null } }
@@ -239,5 +250,5 @@ export function useDictation() {
     /** Chờ câu cuối được máy chốt (không tắt mic). */
     const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
     const cancel = () => { /* mic tự tắt sau 20 giây không ai dùng */ }
-    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest, wake: engineWake }
+    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest, wake: engineWake, snap: engineSnap, after: engineAfter }
 }
