@@ -1,4 +1,5 @@
 import { cacheGet, cacheSet } from '../pages/congtruong/siteCache';
+import { listenProject } from '../services/projectBus'
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '../services/supabase';
 
@@ -772,7 +773,8 @@ export const useSiteData = () => {
     const onShow = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onShow);
     void refresh();
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onShow); };
+    const unlisten = listenProject(projectId, () => { void refresh(); setTimeout(() => { void refresh(); }, 1800); });   // lần 2: phòng khi lần 1 trúng lúc đang tải dở / trúng bộ nhớ gộp truy vấn 1,5 giây   // máy khác vừa lưu → tải lại ngay, không chờ 20 giây
+    return () => { unlisten(); clearInterval(timer); document.removeEventListener('visibilitychange', onShow); };
   }, [currentProjectId]);
 
   // ── INIT ──

@@ -25,7 +25,9 @@ const dedupFetch: typeof fetch = (input, init) => {
     if (!table) return fetch(input, init)
     if (method !== 'GET') {
         for (const k of cache.keys()) if (tableOf(k) === table) cache.delete(k)
-        return fetch(input, init)
+        // Ghi xong hạng mục / nhật ký / lỗi → báo các máy khác đang mở công trình tải lại ngay (xem services/projectBus.ts)
+        const tell = table === 'construction_tasks' || table === 'daily_logs' || (table === 'rpc' && url.includes('/rpc/dqh_'))
+        return tell ? fetch(input, init).then(r => { if (r.ok) try { window.dispatchEvent(new Event('dqh:wrote')) } catch { /* bỏ qua */ } return r }) : fetch(input, init)
     }
     const h = new Headers(init?.headers || (typeof input === 'object' && !(input instanceof URL) ? (input as Request).headers : undefined))
     const key = [url, h.get('authorization') || '', h.get('prefer') || '', h.get('range') || '', h.get('accept') || ''].join('|')

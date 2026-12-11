@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { thumbUrl } from './thumbUrl'
+import { listenProject } from '../../services/projectBus'
 import { compressImage } from '../../utils/imageCompress'
 
 /** Trang công khai cho đội thầu: /d/<token>. Không đăng nhập. Luôn là danh sách lỗi mới nhất + số tổng hợp. */
@@ -72,7 +73,8 @@ export const TeamBoard = () => {
         document.addEventListener('visibilitychange', onShow)
         // Tự cập nhật 20 giây/lần khi đang mở: giám sát vừa đóng / trả lại lỗi là đội thấy ngay
         const timer = setInterval(() => { if (document.visibilityState === 'visible') load() }, 20000)
-        return () => { dead = true; clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
+        const unlisten = /^[0-9a-f]{8}/.test(token) ? listenProject(token.slice(0, 8), () => { load() }) : () => { /* link sai */ }   // giám sát vừa đóng / trả lại lỗi → thấy ngay
+        return () => { dead = true; unlisten(); clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
     }, [token, tick])
 
     const shown = useMemo(() => (data?.loi || []).filter(i => (!team || i.doi === team) && (only === 'all' || (only === 'late' ? i.qua_han : i.status === 'FIXING'))), [data, team, only])
