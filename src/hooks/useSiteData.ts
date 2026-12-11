@@ -744,6 +744,37 @@ export const useSiteData = () => {
     return () => { supabase.removeChannel(channel); };
   }, [currentProjectId]);
 
+  // ── TỰ CẬP NHẬT ── máy khác vừa lưu (đội gửi ảnh đã sửa, giám sát thêm lỗi, Sheet đồng bộ…) thì máy này tự thấy,
+  // không cần đóng mở app: tải lại lặng lẽ mỗi 20 giây khi app đang mở, và ngay khi quay lại app. Kênh đẩy trực tiếp ở trên
+  // (nếu máy chủ bật) vẫn chạy song song cho nhanh hơn nữa.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+    let busy = false, last = '';
+    const refresh = async () => {
+      if (busy || document.visibilityState !== 'visible' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      try { if (JSON.parse(localStorage.getItem('dqh.write.queue.v1') || '[]').length) return; } catch { /* bỏ qua */ }   // còn thay đổi chưa gửi: đừng đè lên
+      busy = true;
+      try {
+        const [tRes, lRes] = await Promise.all([
+          supabase.from('construction_tasks').select('*').eq('project_id', projectId).order('created_at'),
+          supabase.from('daily_logs').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(400),
+        ]);
+        if (latestProject.current !== projectId || !tRes.data || !lRes.data) return;
+        const sig = JSON.stringify([tRes.data, lRes.data]);
+        if (sig === last) return;            // không có gì đổi → không vẽ lại màn hình
+        last = sig;
+        setTasks(tRes.data as SupabaseTask[]); setLogs(lRes.data as SupabaseDailyLog[]);
+        void cacheSet('pd:' + projectId, { tasks: tRes.data, logs: lRes.data });
+      } catch { /* mất sóng: lần sau thử lại */ } finally { busy = false; }
+    };
+    const timer = setInterval(refresh, 20000);
+    const onShow = () => { if (document.visibilityState === 'visible') void refresh(); };
+    document.addEventListener('visibilitychange', onShow);
+    void refresh();
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onShow); };
+  }, [currentProjectId]);
+
   // ── INIT ──
   useEffect(() => {
     loadProjects();

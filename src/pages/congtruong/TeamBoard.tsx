@@ -50,11 +50,12 @@ export const TeamBoard = () => {
         try {
             const t0 = performance.now()
             const image = await shrink(file)
+            const tShrink = performance.now()
             const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 60000)     // mạng treo thì báo lỗi, không khoá nút mãi
             const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, tid: item.tid, image }), signal: ctl.signal }).finally(() => clearTimeout(tm))
             const j = await r.json().catch(() => ({}))
             if (!r.ok) throw new Error(j.error || 'Không gửi được ảnh')
-            setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma} (${((performance.now() - t0) / 1000).toFixed(1)} giây). Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
+            setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma} (thu nhỏ ${((tShrink - t0) / 1000).toFixed(1)}s · gửi ${((performance.now() - tShrink) / 1000).toFixed(1)}s). Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
             setTick(n => n + 1)
         } catch (e) { setLocal(l => { const n = { ...l }; delete n[item.iid]; return n }); setNote({ id: item.iid, ok: false, text: (e instanceof Error && e.name !== 'AbortError' ? e.message : 'Mạng chậm, chưa gửi được ảnh') + ' — thử lại.' }) }
         setSending(x => { const n = { ...x }; delete n[item.iid]; return n })
@@ -69,7 +70,9 @@ export const TeamBoard = () => {
         load()
         const onShow = () => { if (document.visibilityState === 'visible') load() }
         document.addEventListener('visibilitychange', onShow)
-        return () => { dead = true; document.removeEventListener('visibilitychange', onShow) }
+        // Tự cập nhật 20 giây/lần khi đang mở: giám sát vừa đóng / trả lại lỗi là đội thấy ngay
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') load() }, 20000)
+        return () => { dead = true; clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
     }, [token, tick])
 
     const shown = useMemo(() => (data?.loi || []).filter(i => (!team || i.doi === team) && (only === 'all' || (only === 'late' ? i.qua_han : i.status === 'FIXING'))), [data, team, only])
