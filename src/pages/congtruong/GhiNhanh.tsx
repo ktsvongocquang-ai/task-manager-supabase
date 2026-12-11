@@ -450,13 +450,12 @@ export const DayReport = ({ projectId, projectName, authorName, engineerId, task
     const photoKey = () => [session, ...clientChosen.map(p => p.url), ...extra.map(e => e.url), ...items.map(i => i.text)].join('|')
     const buildPhotoFiles = async (): Promise<File[]> => {
         // Chèn chữ lên từng ảnh: công trình · hạng mục, dòng dưới là ngày · buổi. Ảnh gốc trong app giữ nguyên.
-        const firstItems = items.map(i => i.text.trim()).filter(Boolean).slice(0, 2).join(' - ')
         // Ngày giờ năm đứng đầu dòng: ảnh ghi nhanh lấy đúng giờ chụp, ảnh thêm lúc làm báo cáo lấy giờ hiện tại.
         const whenOf = (at?: string) => `${fmtDay(today)} ${hhmm(at || new Date().toISOString())} · ${SESSION_LABEL[session]}`
         const stamp = async (f: File | null, label: string, at?: string): Promise<File | null> => {
             if (!f) return null
             try {
-                const b = await stampImage(f, { title: [projectName, label || firstItems].filter(Boolean).join(' · '), lines: [whenOf(at)] })
+                const b = await stampImage(f, { title: [projectName, label.trim()].filter(Boolean).join(' · '), lines: [whenOf(at)] })   // chỉ chèn chữ người dùng ghi RIÊNG cho ảnh đó; không tự lấy nội dung báo cáo
                 return new File([b], f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' })
             } catch { return f }      // không chèn được chữ thì vẫn gửi ảnh gốc
         }

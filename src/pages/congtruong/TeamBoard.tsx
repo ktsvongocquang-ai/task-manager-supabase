@@ -23,26 +23,28 @@ export const TeamBoard = () => {
     const [team, setTeam] = useState('')
     const [only, setOnly] = useState<'all' | 'late' | 'wait'>('all')
     const [zoom, setZoom] = useState<string | null>(null)
-    const [sending, setSending] = useState('')
+    /** Các lỗi đang gửi ảnh — mỗi lỗi gửi độc lập, lỗi này đang gửi không khoá lỗi khác */
+    const [sending, setSending] = useState<Record<string, boolean>>({})
     const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null)
     const [tick, setTick] = useState(0)
     /** Ảnh vừa chọn hiện NGAY trên thẻ lỗi (chưa cần chờ máy chủ) — gửi chạy nền */
     const [local, setLocal] = useState<Record<string, string>>({})
     /** Đội gửi ảnh sau khi sửa → lỗi chuyển "chờ giám sát kiểm". Ảnh nén trên máy trước khi gửi. */
     const sendFix = async (item: Item, file?: File) => {
-        if (!file || sending) return
+        if (!file || sending[item.iid]) return
         const preview = URL.createObjectURL(file)
         setLocal(l => ({ ...l, [item.iid]: preview }))
-        setSending(item.iid); setNote({ id: item.iid, ok: true, text: `Đã nhận ảnh ${item.ma} — đang lưu lên…` })
+        setSending(x => ({ ...x, [item.iid]: true })); setNote({ id: item.iid, ok: true, text: `Đã nhận ảnh ${item.ma} — đang lưu lên…` })
         try {
             const image = await compressImage(file, 1280, 0.7)
-            const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, image }) })
+            const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 60000)     // mạng treo thì báo lỗi, không khoá nút mãi
+            const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, image }), signal: ctl.signal }).finally(() => clearTimeout(tm))
             const j = await r.json().catch(() => ({}))
             if (!r.ok) throw new Error(j.error || 'Không gửi được ảnh')
             setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma}. Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
             setTick(n => n + 1)
-        } catch (e) { setLocal(l => { const n = { ...l }; delete n[item.iid]; return n }); setNote({ id: item.iid, ok: false, text: (e instanceof Error ? e.message : 'Không gửi được ảnh') + ' — thử lại.' }) }
-        setSending('')
+        } catch (e) { setLocal(l => { const n = { ...l }; delete n[item.iid]; return n }); setNote({ id: item.iid, ok: false, text: (e instanceof Error && e.name !== 'AbortError' ? e.message : 'Mạng chậm, chưa gửi được ảnh') + ' — thử lại.' }) }
+        setSending(x => { const n = { ...x }; delete n[item.iid]; return n })
     }
 
     useEffect(() => {
@@ -132,11 +134,11 @@ export const TeamBoard = () => {
                                     <div className="mt-2.5 flex items-center gap-2.5">
                                         {(local[i.iid] || i.anh_sua) && <button onClick={() => setZoom(local[i.iid] || i.anh_sua)} className="shrink-0 relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 border border-amber-300">
                                             <img src={local[i.iid] || thumbUrl(i.anh_sua!, 200)} alt="Ảnh sau khi sửa" className="w-full h-full object-cover" onError={e => { const el = e.currentTarget; if (i.anh_sua && el.src !== i.anh_sua) el.src = i.anh_sua }} />
-                                            <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center">{sending === i.iid ? 'Đang lưu…' : 'Đã sửa'}</span>
+                                            <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center">{sending[i.iid] ? 'Đang lưu…' : 'Đã sửa'}</span>
                                         </button>}
-                                        <label className={`flex-1 min-h-[48px] rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${local[i.iid] || i.anh_sua ? 'border border-slate-300 text-slate-700 bg-white' : 'bg-emerald-700 text-white'} ${sending ? 'opacity-60' : ''}`}>
+                                        <label className={`flex-1 min-h-[48px] rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${local[i.iid] || i.anh_sua ? 'border border-slate-300 text-slate-700 bg-white' : 'bg-emerald-700 text-white'} ${sending[i.iid] ? 'opacity-60' : ''}`}>
                                             {local[i.iid] || i.anh_sua ? 'Gửi lại ảnh khác' : 'Đã sửa — gửi ảnh'}
-                                            <input type="file" accept="image/*" hidden disabled={!!sending} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFix(i, f) }} />
+                                            <input type="file" accept="image/*" hidden disabled={!!sending[i.iid]} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFix(i, f) }} />
                                         </label>
                                     </div>
                                     {note?.id === i.iid && <p className={`mt-2 text-[13px] font-semibold ${note.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{note.text}</p>}
