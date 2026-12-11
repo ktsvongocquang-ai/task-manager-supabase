@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { BUILD, forceUpdate, latestBuild } from '../../services/appVersion'
 import { SiteAssistant } from '../assistant/SiteAssistant'
 import { Bot } from 'lucide-react'
 import { isLeanSupervisor, navRole } from '../../utils/permissions'
@@ -78,9 +79,24 @@ export const ConstructionOnlyLayout = () => {
         }
     }
 
-    const handleRefresh = () => {
+    // Nút xoay tròn = làm mới + KIỂM TRA BẢN: có bản mới thì nạp luôn bản mới; đang là bản mới nhất thì báo số bản rồi tải lại dữ liệu.
+    const [verNote, setVerNote] = useState('')
+    const [outdated, setOutdated] = useState(false)
+    useEffect(() => {
+        const check = async () => { const l = await latestBuild(); if (l) setOutdated(l.id !== BUILD.id) }
+        void check()
+        const t = setInterval(() => { if (document.visibilityState === 'visible') void check() }, 60000)
+        const onShow = () => { if (document.visibilityState === 'visible') void check() }
+        document.addEventListener('visibilitychange', onShow)
+        return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow) }
+    }, [])
+    const handleRefresh = async () => {
+        if (isRefreshing) return
         setIsRefreshing(true)
-        window.location.reload()
+        const l = await latestBuild()
+        if (l && l.id !== BUILD.id) { setVerNote(`Có bản mới ${l.label} — đang cập nhật…`); void forceUpdate(); return }
+        setVerNote(l ? `Bản ${BUILD.label} · mới nhất ✓` : `Bản ${BUILD.label} · mất sóng, chưa kiểm tra được bản mới`)
+        setTimeout(() => window.location.reload(), l ? 1100 : 1800)
     }
 
     const getInitials = (name?: string) => {
@@ -133,14 +149,15 @@ export const ConstructionOnlyLayout = () => {
                             <Bot size={16} />Trợ lý
                         </button>}
 
-                        {/* Refresh */}
-                        <button
-                            onClick={handleRefresh}
-                            className={`w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 active:scale-95 transition-all ${isRefreshing ? 'animate-spin' : ''}`}
-                            title="Làm mới"
-                        >
-                            <RefreshCw size={16} />
-                        </button>
+                        {/* Làm mới + kiểm tra bản. Chấm đỏ = máy này đang chạy bản cũ */}
+                        <div className="relative">
+                            <button onClick={handleRefresh} aria-label={outdated ? 'Có bản mới — chạm để cập nhật' : `Làm mới · bản ${BUILD.label}`} title={outdated ? 'Có bản mới — chạm để cập nhật' : `Làm mới · bản ${BUILD.label}`}
+                                className={`w-9 h-9 flex items-center justify-center rounded-xl active:scale-95 transition-all ${outdated ? 'bg-amber-400 text-slate-900' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'} ${isRefreshing ? 'animate-spin' : ''}`}>
+                                <RefreshCw size={16} />
+                            </button>
+                            {outdated && !isRefreshing && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-600 border-2 border-white" />}
+                            {verNote && <div className="absolute right-0 top-11 z-50 whitespace-nowrap px-3 py-2 rounded-xl bg-slate-900 text-white text-[12px] font-semibold shadow-lg">{verNote}</div>}
+                        </div>
 
                         {/* Avatar + dropdown (click-based, works on touchscreen) */}
                         <div className="relative">

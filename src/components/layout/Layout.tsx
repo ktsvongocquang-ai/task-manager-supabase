@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react'
+import { BUILD, forceUpdate, latestBuild } from '../../services/appVersion'
 import { SiteAssistant } from '../assistant/SiteAssistant'
 import { Bot as BotIcon } from 'lucide-react'
 import { lazyComp } from '../../utils/lazyComp'
@@ -308,8 +309,11 @@ const FullLayout = () => {
         }
     }
 
-    const handleRefresh = () => {
+    // Làm mới = kiểm tra bản luôn: có bản mới trên máy chủ thì nạp bản mới, không thì tải lại dữ liệu.
+    const handleRefresh = async () => {
         setIsRefreshing(true)
+        const l = await latestBuild()
+        if (l && l.id !== BUILD.id) { void forceUpdate(); return }
         window.location.reload()
     }
 
@@ -692,7 +696,7 @@ const FullLayout = () => {
                                                     onClick={() => { handleRefresh(); setIsMoreMenuOpen(false); }}
                                                     className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-slate-50 transition-colors"
                                                 >
-                                                    <RefreshCw size={16} className={isRefreshing ? 'animate-spin' : ''} /> Làm mới dữ liệu
+                                                    <RefreshCw size={16} className={isRefreshing ? 'animate-spin' : ''} /> Làm mới · bản {BUILD.label}
                                                 </button>
                                                 <button
                                                     onClick={() => { setIsChatOpen(!isChatOpen); setIsMoreMenuOpen(false); }}
