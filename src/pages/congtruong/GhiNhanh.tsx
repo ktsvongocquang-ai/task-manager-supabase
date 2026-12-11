@@ -56,7 +56,7 @@ const Sheet = ({ title, onClose, children, footer, tall, lock }: { title: React.
         <div className={`bg-slate-50 w-full sm:max-w-lg max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl ${tall ? 'h-[90vh]' : ''}`} onClick={e => e.stopPropagation()}>
             <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2 rounded-t-2xl">
                 <div className="flex-1 font-bold text-slate-900">{title}</div>
-                <button onClick={onClose} className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                <button onClick={onClose} className="w-12 h-12 flex items-center justify-center rounded-full bg-slate-100 text-slate-700 active:bg-slate-200" aria-label="Đóng"><X className="w-6 h-6" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4">{children}</div>
             <div className="bg-white border-t border-slate-200 p-3 flex gap-2">{footer}</div>

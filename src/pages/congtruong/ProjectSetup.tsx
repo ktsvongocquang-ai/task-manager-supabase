@@ -60,7 +60,7 @@ export const ProjectSetup = ({ projectId, projectName, tasks, initial = 'teams',
             <div role="dialog" aria-label="Thiết lập công trình" onClick={e => e.stopPropagation()} className="w-full sm:w-[460px] h-[90dvh] sm:h-auto sm:max-h-[88dvh] bg-slate-50 rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
                 <div className="flex items-center gap-2 px-4 py-3 bg-white border-b border-slate-200">
                     <div className="flex-1 min-w-0"><p className="text-[17px] font-bold text-slate-900 leading-tight">Thiết lập công trình</p><p className="text-[12px] text-slate-500 truncate">{projectName}</p></div>
-                    <button type="button" aria-label="Đóng" onClick={onClose} className="w-10 h-10 flex items-center justify-center text-slate-500"><X className="w-5 h-5" /></button>
+                    <button type="button" aria-label="Đóng" onClick={onClose} className="w-12 h-12 flex items-center justify-center rounded-full bg-slate-100 text-slate-700 active:bg-slate-200"><X className="w-6 h-6" /></button>
                 </div>
                 <div className="px-4 pt-3">
                     <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl">

@@ -542,7 +542,7 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                             {row.flags.map(f => <span key={f.key} className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">{f.label}</span>)}
                         </div>}
                     </div>
-                    <button onClick={onClose} className="w-10 h-10 -mr-1 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                    <button onClick={onClose} className="w-12 h-12 -mr-1 flex items-center justify-center rounded-full bg-slate-100 text-slate-700 active:bg-slate-200" aria-label="Đóng"><X className="w-6 h-6" /></button>
                 </div>
 
                 <div className="p-4 space-y-4">

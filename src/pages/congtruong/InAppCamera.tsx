@@ -257,7 +257,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
                 <button onClick={() => { endTalk(); if (!camLive()) voice.rest(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
                 <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
-                <button onClick={cancel} className={`h-10 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600 text-white' : 'w-10 bg-slate-100'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5 text-slate-600" />}</button>
+                <button onClick={cancel} className={`h-12 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600 text-white' : 'w-12 bg-slate-100'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-6 h-6 text-slate-700" />}</button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                 {goneCount > 0 && <button type="button" onClick={undo} className="w-full py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">Đã bỏ {goneCount} ảnh · Hoàn tác</button>}
@@ -346,7 +346,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     return (
         <div ref={root} style={{ touchAction: 'pan-x pan-y' }} className="fixed inset-0 z-[90] bg-black text-white flex flex-col select-none">
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2">
-                <button onClick={cancel} className={`h-11 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600' : 'w-11 bg-white/15'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5" />}</button>
+                <button onClick={cancel} className={`h-12 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600' : 'w-12 bg-white/20'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-6 h-6" />}</button>
                 <div className="flex-1 text-center text-sm font-semibold">{title}{visible.length ? ` · ${visible.length} ảnh` : ''}</div>
                 <div className="w-11" />
             </div>

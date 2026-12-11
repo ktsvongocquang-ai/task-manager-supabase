@@ -52,7 +52,7 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetU
             </button>
             {open && <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setOpen(false)}>
                 <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center"><div className="flex-1 text-base font-bold text-slate-900">Tiến độ theo Google Sheet</div><button onClick={() => setOpen(false)} aria-label="Đóng"><X className="w-5 h-5 text-slate-500" /></button></div>
+                    <div className="flex items-center"><div className="flex-1 text-base font-bold text-slate-900">Tiến độ theo Google Sheet</div><button onClick={() => setOpen(false)} aria-label="Đóng" className="w-12 h-12 -mr-1 flex items-center justify-center rounded-full bg-slate-100 text-slate-700"><X className="w-6 h-6" /></button></div>
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
                         <div className="text-[13px] font-bold text-slate-900">Link mở Sheet (xem timeline / Gantt)</div>
                         {sheetUrl && <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2"><ExternalLink className="w-4 h-4" />Mở Google Sheet</a>}

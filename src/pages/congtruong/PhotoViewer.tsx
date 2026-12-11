@@ -50,7 +50,7 @@ export const PhotoViewer = ({ urls, start = 0, title, caption, onClose, text, on
     return (
         <div className="fixed inset-0 z-[95] bg-black flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 text-white">
-                <button onClick={onClose} className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                <button onClick={onClose} className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center" aria-label="Đóng"><X className="w-6 h-6" /></button>
                 <div className="flex-1 min-w-0 text-center text-sm font-semibold truncate">{title}{list.length > 1 ? ` · ${i + 1}/${list.length}` : ''}</div>
                 {onDelete
                     ? <button onClick={del} disabled={busy} className={`h-11 px-3 rounded-full flex items-center gap-1 text-sm font-semibold ${sure ? 'bg-rose-600' : 'bg-white/15'}`} aria-label="Xoá ảnh"><Trash2 className="w-4 h-4" />{sure ? 'Bấm lần nữa' : 'Xoá'}</button>

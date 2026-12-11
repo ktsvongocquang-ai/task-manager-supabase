@@ -380,7 +380,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             <div className="bg-slate-50 w-full sm:max-w-lg max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>
                 <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-2">
                     <div className="flex-1 font-bold text-slate-900">Chụp lỗi{fixedTask ? ` · ${fixedTask.name}` : ''}{savedCount ? <span className="ml-2 text-[12px] font-semibold text-emerald-700">đã lưu {savedCount}</span> : null}</div>
-                    <button onClick={close} className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500" aria-label="Đóng"><X className="w-5 h-5" /></button>
+                    <button onClick={close} className="w-12 h-12 flex items-center justify-center rounded-full bg-slate-100 text-slate-700 active:bg-slate-200" aria-label="Đóng"><X className="w-6 h-6" /></button>
                 </div>
 
                 <div className="p-4 space-y-4">

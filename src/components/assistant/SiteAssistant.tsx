@@ -43,7 +43,7 @@ export const SiteAssistant = ({ onClose }: { onClose: () => void }) => {
                 <div className="flex items-center gap-2.5 px-4 py-3 bg-white border-b border-slate-200">
                     <span className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center"><Bot className="w-5 h-5" /></span>
                     <div className="flex-1 min-w-0"><p className="text-[15px] font-bold text-slate-900 leading-tight">Trợ lý công trường</p><p className="text-[12px] text-slate-500">Số liệu lấy thẳng từ app</p></div>
-                    <button type="button" aria-label="Đóng" onClick={onClose} className="w-10 h-10 flex items-center justify-center text-slate-500"><X className="w-5 h-5" /></button>
+                    <button type="button" aria-label="Đóng" onClick={onClose} className="w-12 h-12 flex items-center justify-center rounded-full bg-slate-100 text-slate-700 active:bg-slate-200"><X className="w-6 h-6" /></button>
                 </div>
 
                 <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">

@@ -44,7 +44,7 @@ const updateSW = IS_PUBLIC ? (() => Promise.resolve()) as unknown as ReturnType<
     if (!registration) return;
     // Bản mới đã tải xong từ lần trước và đang chờ → áp dụng ngay khi mở
     if (registration.waiting) { updatePending = true; applyUpdateIfSafe(); }
-    setInterval(() => { registration.update(); }, 5 * 60 * 1000);
+    setInterval(() => { if (document.visibilityState === 'visible') registration.update(); }, 60 * 1000);   // 1 phút hỏi bản mới 1 lần → nút "Có bản mới" hiện sớm
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') registration.update();
       applyUpdateIfSafe();
