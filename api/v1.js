@@ -35,7 +35,7 @@ import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink } f
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
 import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
-import { defectBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
+import { defectBoard, reportFixedFromBoard, defectBoardUrl, defectPdfUrl } from '../lib/core/defects.js';
 import { handleZaloCommand, parseCommand, runCommand, HELP_TEXT } from '../lib/core/zaloCommands.js';
 
 // ── Giới hạn tần suất cơ bản theo khoá/IP (bộ nhớ của từng instance) ──
@@ -58,14 +58,14 @@ function send(res, status, obj) {
   res.end(obj === undefined ? '' : JSON.stringify(obj));
 }
 
-async function readJson(req) {
+async function readJson(req, max = 256 * 1024) {
   if (req.body !== undefined && req.body !== null && req.body !== '') {
     if (typeof req.body === 'string') return JSON.parse(req.body);
     if (Buffer.isBuffer(req.body)) return JSON.parse(req.body.toString('utf8'));
     return req.body;
   }
   const chunks = []; let size = 0;
-  for await (const c of req) { size += c.length; if (size > 256 * 1024) throw new CoreError(413, 'Dữ liệu quá lớn'); chunks.push(c); }
+  for await (const c of req) { size += c.length; if (size > max) throw new CoreError(413, 'Dữ liệu quá lớn'); chunks.push(c); }
   const t = Buffer.concat(chunks).toString('utf8');
   return t ? JSON.parse(t) : {};
 }
@@ -274,6 +274,15 @@ export default async function handler(req, res) {
       return send(res, 200, await defectBoard({ idPrefix: t.idPrefix, teamH: t.team }));
     }
     // Người trong công ty (đã đăng nhập) lấy link trang lỗi + PDF cho 1 đội hoặc cả công trình.
+    // Đội thầu báo đã sửa ngay trên trang lỗi của đội: gửi ảnh sau khi sửa (link có ký, không đăng nhập).
+    if (route === 'loi/fix') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
+      if (limited('fix:' + ip)) return send(res, 429, { error: 'Gửi quá nhiều, thử lại sau 1 phút' });
+      const t = verifyLoi(query.t);
+      const b = await readJson(req, 4.4 * 1024 * 1024);
+      return send(res, 200, await reportFixedFromBoard({ idPrefix: t.idPrefix, teamH: t.team, issueId: b?.id, image: b?.image, note: b?.note }));
+    }
     if (route === 'loi/link') {
       await authenticateUser(req);
       const project = String(query.project || ''), team = query.team ? String(query.team) : '*';

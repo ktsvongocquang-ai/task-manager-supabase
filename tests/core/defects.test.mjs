@@ -165,3 +165,25 @@ test('HTML PDF lỗi: có mã, vị trí, ảnh sau khi đã báo sửa; không 
   assert.match(html, /Q7 &lt;x&gt;/, 'phải escape tên');
   assert.match(buildDefectsHtml({ projectName: 'Q7', team: '*', today: '2026-12-08', items: [] }), /Không còn lỗi/);
 });
+
+test('đội báo đã sửa trên trang lỗi của đội: đúng đội mới gửi được, ảnh thật mới nhận, lỗi sang chờ kiểm chứ không đóng', async () => {
+  const { reportFixedFromBoard } = await import('../../lib/core/defects.js');
+  const { teamHash } = await import('../../lib/core/share.js');
+  const jpg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 7)]).toString('base64');
+  const idPrefix = PR.ct.slice(0, 8);
+  // sai đội
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: teamHash('Cty Điện Minh Phát'), issueId: 'i-1', image: jpg }), /Không thấy lỗi/);
+  // không phải ảnh
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: teamHash('Tổ sơn'), issueId: 'i-1', image: 'data:image/jpeg;base64,' + Buffer.alloc(3000, 65).toString('base64') }), /không phải ảnh/);
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: teamHash('Tổ sơn'), issueId: 'i-1', image: 'https://x/a.jpg' }), /Cần 1 ảnh/);
+  assert.equal(issuesOf('ct1').find(i => i.id === 'i-1').status, 'OPEN');
+  // đúng đội + ảnh thật
+  const r = await reportFixedFromBoard({ idPrefix, teamH: teamHash('Tổ sơn'), issueId: 'i-1', image: jpg });
+  const i1 = issuesOf('ct1').find(i => i.id === 'i-1');
+  assert.equal(i1.status, 'FIXING'); assert.equal(i1.photoAfter, r.anh_sua); assert.match(i1.photoAfter, /loi-sau-doi-/); assert.ok(i1.fixReportedAt);
+  assert.equal(F.uploads.at(-1).type, 'image/jpeg');
+  // link cả công trình cũng gửi được; lỗi của công trình khác thì không
+  await reportFixedFromBoard({ idPrefix, teamH: '00000', issueId: 'i-4', image: jpg });
+  assert.equal(issuesOf('ct2').find(i => i.id === 'i-4').status, 'FIXING');
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: '00000', issueId: 'i-9', image: jpg }), /Không thấy lỗi/);
+});

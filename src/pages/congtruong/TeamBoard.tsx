@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { thumbUrl } from './thumbUrl'
+import { compressImage } from '../../utils/imageCompress'
 
 /** Trang công khai cho đội thầu: /d/<token>. Không đăng nhập. Luôn là danh sách lỗi mới nhất + số tổng hợp. */
 interface Count { mo: number; qua_han: number; cho_kiem: number; da_dong: number }
-interface Item { ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
+interface Item { iid: string; ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
 interface Board { cong_trinh: string; doi: string; ngay: string; tong: Count; theo_doi: (Count & { doi: string })[]; loi: Item[] }
 
 const ddmm = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '')
@@ -22,6 +23,23 @@ export const TeamBoard = () => {
     const [team, setTeam] = useState('')
     const [only, setOnly] = useState<'all' | 'late' | 'wait'>('all')
     const [zoom, setZoom] = useState<string | null>(null)
+    const [sending, setSending] = useState('')
+    const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null)
+    const [tick, setTick] = useState(0)
+    /** Đội gửi ảnh sau khi sửa → lỗi chuyển "chờ giám sát kiểm". Ảnh nén trên máy trước khi gửi. */
+    const sendFix = async (item: Item, file?: File) => {
+        if (!file || sending) return
+        setSending(item.iid); setNote(null)
+        try {
+            const image = await compressImage(file, 1400, 0.72)
+            const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, image }) })
+            const j = await r.json().catch(() => ({}))
+            if (!r.ok) throw new Error(j.error || 'Không gửi được ảnh')
+            setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma}. Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
+            setTick(n => n + 1)
+        } catch (e) { setNote({ id: item.iid, ok: false, text: (e instanceof Error ? e.message : 'Không gửi được ảnh') + ' — thử lại.' }) }
+        setSending('')
+    }
 
     useEffect(() => {
         let dead = false
@@ -33,7 +51,7 @@ export const TeamBoard = () => {
         const onShow = () => { if (document.visibilityState === 'visible') load() }
         document.addEventListener('visibilitychange', onShow)
         return () => { dead = true; document.removeEventListener('visibilitychange', onShow) }
-    }, [token])
+    }, [token, tick])
 
     const shown = useMemo(() => (data?.loi || []).filter(i => (!team || i.doi === team) && (only === 'all' || (only === 'late' ? i.qua_han : i.status === 'FIXING'))), [data, team, only])
 
@@ -79,7 +97,7 @@ export const TeamBoard = () => {
                 </div>
 
                 <p className="mt-3 text-[13px] text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
-                    Sửa xong nhắn vào nhóm Zalo: <b>mã lỗi + “xong”</b> kèm ảnh sau khi sửa{shown[0] ? <> (VD “{shown[0].ma} xong”)</> : null}. Lỗi chỉ đóng khi giám sát DQH kiểm tại chỗ.
+                    Sửa xong: bấm <b>“Đã sửa — gửi ảnh”</b> ở lỗi đó, chụp hoặc chọn ảnh chỗ đã sửa. Lỗi chuyển sang <b>chờ kiểm</b> và chỉ đóng khi giám sát DQH kiểm tại chỗ.
                 </p>
 
                 {shown.length === 0 ? (
@@ -87,7 +105,7 @@ export const TeamBoard = () => {
                 ) : (
                     <div className="mt-3 space-y-3">
                         {shown.map(i => (
-                            <article key={i.ma} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                            <article key={i.iid || i.ma} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
                                 {i.anh.length > 0 && (
                                     <div className={`grid gap-0.5 ${i.anh.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                                         {i.anh.slice(0, 4).map(u => (
@@ -106,7 +124,18 @@ export const TeamBoard = () => {
                                     </div>
                                     <div className="mt-1.5 font-semibold text-slate-900 leading-snug">{i.mo_ta}</div>
                                     {i.vi_tri && <div className="text-sm font-semibold text-[#7A1216]">{i.vi_tri}</div>}
-                                    <div className="text-[13px] text-slate-500">{[i.hang_muc, all ? i.doi : ''].filter(Boolean).join(' · ')}</div>
+                                    <div className="text-[13px] text-slate-500">{[i.hang_muc === 'Chưa gán hạng mục' ? '' : i.hang_muc, all ? i.doi : ''].filter(Boolean).join(' · ')}</div>
+                                    <div className="mt-2.5 flex items-center gap-2.5">
+                                        {i.anh_sua && <button onClick={() => setZoom(i.anh_sua)} className="shrink-0 relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 border border-amber-300">
+                                            <img src={thumbUrl(i.anh_sua, 200)} alt="Ảnh sau khi sửa" className="w-full h-full object-cover" onError={e => { const el = e.currentTarget; if (el.src !== i.anh_sua) el.src = i.anh_sua! }} />
+                                            <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center">Đã sửa</span>
+                                        </button>}
+                                        <label className={`flex-1 min-h-[48px] rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${sending === i.iid ? 'bg-slate-200 text-slate-500' : i.anh_sua ? 'border border-slate-300 text-slate-700 bg-white' : 'bg-emerald-700 text-white'}`}>
+                                            {sending === i.iid ? 'Đang gửi ảnh…' : i.anh_sua ? 'Gửi lại ảnh khác' : 'Đã sửa — gửi ảnh'}
+                                            <input type="file" accept="image/*" hidden disabled={!!sending} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFix(i, f) }} />
+                                        </label>
+                                    </div>
+                                    {note?.id === i.iid && <p className={`mt-2 text-[13px] font-semibold ${note.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{note.text}</p>}
                                 </div>
                             </article>
                         ))}

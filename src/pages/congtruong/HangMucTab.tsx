@@ -586,6 +586,10 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                     {[i.team, i.dueDate ? `Hạn ${fmtD(i.dueDate)}${overdue ? ` (quá ${daysBetween(i.dueDate, today)} ngày)` : ''}` : null, CAUSES.find(c => c.value === i.cause)?.label].filter(Boolean).join(' · ')}
                                                 </div>
                                                 {isWaitingCheck(i) && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">Tổ báo đã sửa — chờ giám sát kiểm tại chỗ{(i as SiteIssue & { fixNote?: string }).fixNote ? `: ${(i as SiteIssue & { fixNote?: string }).fixNote}` : ''}</div>}
+                                                {canWrite && isWaitingCheck(i) && editId !== i.id && <div className="mt-1.5 flex gap-1.5" onClick={e => e.stopPropagation()}>
+                                                    <button type="button" disabled={busy === 'issues'} onClick={() => setIssue(i.id, { status: 'RESOLVED' })} className="flex-1 min-h-[40px] rounded-lg bg-emerald-600 text-white text-[13px] font-bold disabled:opacity-40">Đạt · Đóng lỗi</button>
+                                                    <button type="button" disabled={busy === 'issues'} onClick={() => setIssue(i.id, { status: 'OPEN', photoAfter: null })} className="flex-1 min-h-[40px] rounded-lg border border-rose-300 text-rose-700 bg-white text-[13px] font-bold disabled:opacity-40">Chưa đạt · Trả lại đội</button>
+                                                </div>}
                                             </div>
                                         </div>
                                         {editId === i.id && <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
