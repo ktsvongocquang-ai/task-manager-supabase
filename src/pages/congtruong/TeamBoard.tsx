@@ -5,7 +5,7 @@ import { compressImage } from '../../utils/imageCompress'
 
 /** Trang công khai cho đội thầu: /d/<token>. Không đăng nhập. Luôn là danh sách lỗi mới nhất + số tổng hợp. */
 interface Count { mo: number; qua_han: number; cho_kiem: number; da_dong: number }
-interface Item { iid: string; ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
+interface Item { iid: string; tid?: string; ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
 interface Board { cong_trinh: string; doi: string; ngay: string; tong: Count; theo_doi: (Count & { doi: string })[]; loi: Item[] }
 
 const ddmm = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '')
@@ -15,6 +15,18 @@ const Tile = ({ n, label, tone }: { n: number; label: string; tone?: 'bad' | 'wa
         <div className="text-[12px] text-slate-500">{label}</div>
     </div>
 )
+
+/** Thu nhỏ ảnh trước khi gửi: để trình duyệt tự giải mã + thu nhỏ trong 1 bước (nhanh hơn nhiều với ảnh 12MP của điện thoại); máy không hỗ trợ thì dùng cách cũ. */
+async function shrink(file: File): Promise<string> {
+    try {
+        const bmp = await createImageBitmap(file, { resizeWidth: 1100, resizeQuality: 'medium' })
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+        c.getContext('2d')!.drawImage(bmp, 0, 0); bmp.close?.()
+        const url = c.toDataURL('image/jpeg', 0.68)
+        if (url.startsWith('data:image/jpeg') && url.length > 4000) return url
+    } catch { /* dùng cách cũ */ }
+    return compressImage(file, 1100, 0.68)
+}
 
 export const TeamBoard = () => {
     const { token = '' } = useParams()
@@ -36,12 +48,13 @@ export const TeamBoard = () => {
         setLocal(l => ({ ...l, [item.iid]: preview }))
         setSending(x => ({ ...x, [item.iid]: true })); setNote({ id: item.iid, ok: true, text: `Đã nhận ảnh ${item.ma} — đang lưu lên…` })
         try {
-            const image = await compressImage(file, 1280, 0.7)
+            const t0 = performance.now()
+            const image = await shrink(file)
             const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 60000)     // mạng treo thì báo lỗi, không khoá nút mãi
-            const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, image }), signal: ctl.signal }).finally(() => clearTimeout(tm))
+            const r = await fetch(`/api/v1/loi/fix?t=${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.iid, tid: item.tid, image }), signal: ctl.signal }).finally(() => clearTimeout(tm))
             const j = await r.json().catch(() => ({}))
             if (!r.ok) throw new Error(j.error || 'Không gửi được ảnh')
-            setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma}. Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
+            setNote({ id: item.iid, ok: true, text: `Đã gửi ảnh ${item.ma} (${((performance.now() - t0) / 1000).toFixed(1)} giây). Chờ giám sát DQH kiểm tại chỗ rồi mới đóng lỗi.` })
             setTick(n => n + 1)
         } catch (e) { setLocal(l => { const n = { ...l }; delete n[item.iid]; return n }); setNote({ id: item.iid, ok: false, text: (e instanceof Error && e.name !== 'AbortError' ? e.message : 'Mạng chậm, chưa gửi được ảnh') + ' — thử lại.' }) }
         setSending(x => { const n = { ...x }; delete n[item.iid]; return n })

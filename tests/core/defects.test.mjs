@@ -187,3 +187,19 @@ test('đội báo đã sửa trên trang lỗi của đội: đúng đội mới
   assert.equal(issuesOf('ct2').find(i => i.id === 'i-4').status, 'FIXING');
   await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: '00000', issueId: 'i-9', image: jpg }), /Không thấy lỗi/);
 });
+
+test('đội báo đã sửa — đường nhanh theo mã hạng mục: đúng hạng mục/đội mới nhận, hạng mục của công trình khác bị từ chối', async () => {
+  const { reportFixedFromBoard } = await import('../../lib/core/defects.js');
+  const { teamHash } = await import('../../lib/core/share.js');
+  const jpg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 7)]).toString('base64');
+  const idPrefix = PR.ct.slice(0, 8);
+  const tid = id => F.tables.construction_tasks.find(t => t.id === id);
+  // fake-db dùng id ngắn → gán UUID thật cho hạng mục để đi đường nhanh
+  tid('ct1').id = '11111111-1111-4111-8111-111111111111'; tid('ct3').id = '33333333-3333-4333-8333-333333333333';
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: '00000', taskId: '33333333-3333-4333-8333-333333333333', issueId: 'i-9', image: jpg }), /Không thấy lỗi/);
+  await assert.rejects(() => reportFixedFromBoard({ idPrefix, teamH: teamHash('Cty Điện Minh Phát'), taskId: '11111111-1111-4111-8111-111111111111', issueId: 'i-1', image: jpg }), /Không thấy lỗi/);
+  await reportFixedFromBoard({ idPrefix, teamH: teamHash('Tổ sơn'), taskId: '11111111-1111-4111-8111-111111111111', issueId: 'i-1', image: jpg });
+  const t = F.tables.construction_tasks.find(x => x.id === '11111111-1111-4111-8111-111111111111');
+  assert.equal(t.issues.find(i => i.id === 'i-1').status, 'FIXING');
+  assert.equal(t.issues.find(i => i.id === 'i-2').photoAfter, 'https://x/after.jpg');   // lỗi khác trong cùng hạng mục không bị đụng
+});

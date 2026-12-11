@@ -281,7 +281,7 @@ export default async function handler(req, res) {
       if (limited('fix:' + ip)) return send(res, 429, { error: 'Gửi quá nhiều, thử lại sau 1 phút' });
       const t = verifyLoi(query.t);
       const b = await readJson(req, 4.4 * 1024 * 1024);
-      return send(res, 200, await reportFixedFromBoard({ idPrefix: t.idPrefix, teamH: t.team, issueId: b?.id, image: b?.image, note: b?.note }));
+      return send(res, 200, await reportFixedFromBoard({ idPrefix: t.idPrefix, teamH: t.team, issueId: b?.id, taskId: b?.tid, image: b?.image, note: b?.note }));
     }
     if (route === 'loi/link') {
       await authenticateUser(req);
