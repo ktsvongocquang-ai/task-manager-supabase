@@ -152,6 +152,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const allSetRef = useRef(false)
     // GIỮ ĐỂ NÓI (màn chụp lỗi): nhấn giữ → mic bật, chữ đổ vào ảnh vừa chụp; thả ra → chờ 0,7 giây chốt chữ rồi tắt mic hẳn.
     const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    /** Ngón tay đang đè nút — đổi màu nút / băng chữ NGAY lúc nhấn và lúc thả (việc chốt mấy chữ cuối chạy ngầm phía sau) */
+    const [holding, setHolding] = useState(false)
     const talkRef = useRef(talk)
     talkRef.current = talk
     const editsRef = useRef(edits)
@@ -163,15 +165,17 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     }
     const holdDown = (id: string | undefined) => {
         if (!id) return
+        setHolding(true)
         if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; if (talkRef.current?.id === id) return }   // nhấn lại ngay: nói tiếp vào cùng ảnh
         if (talkRef.current) closeHold()
         micLogNote(`GIỮ nói ảnh ${id.slice(-4)}`)
         setTalk({ id, from: voice.mark(), base: editsRef.current[id] || '' })   // mark() chạy ngay trong cú chạm để iPhone cho bật mic
     }
     const holdUp = () => {
+        setHolding(false)
         if (!talkRef.current || holdTimer.current) return
         micLogNote('THẢ nút nói')
-        holdTimer.current = setTimeout(() => { holdTimer.current = null; closeHold() }, 700)
+        holdTimer.current = setTimeout(() => { holdTimer.current = null; closeHold() }, 500)
     }
     useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
     const [bad, setBad] = useState<Record<string, boolean>>({})
@@ -352,8 +356,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {curShot ? (
                         <div className="w-full rounded-2xl bg-black/65 backdrop-blur px-3 py-2.5">
                             <div className="flex items-center gap-1.5 text-[12px] font-semibold">
-                                <Mic className={`w-4 h-4 ${(ptt ? !!talk : voice.on) ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
-                                {ptt ? (talk ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
+                                <Mic className={`w-4 h-4 ${(ptt ? holding : voice.on) ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
+                                {ptt ? (holding ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
                                     : voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
                             <div className="mt-1 text-base leading-snug min-h-[1.5rem]">{(shown[curShot.id] ?? curShot.text) || <span className="text-white/40">{ptt ? '' : '…'}</span>}</div>
@@ -362,7 +366,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12g</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12h</button>
                 </div>
             </div>
 
@@ -377,10 +381,10 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 </div>}
                 <div className="grid grid-cols-3 items-center">
                     {ptt && curShot ? <button type="button" aria-label="Giữ để nói" onContextMenu={e => e.preventDefault()}
-                        onPointerDown={e => { e.preventDefault(); holdDown(curShot.id) }} onPointerUp={holdUp} onPointerCancel={holdUp} onPointerLeave={holdUp}
+                        onPointerDown={e => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* bỏ qua */ } holdDown(curShot.id) }} onPointerUp={holdUp} onPointerCancel={holdUp} onLostPointerCapture={holdUp}
                         style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
-                        className={`justify-self-start h-14 px-3.5 rounded-2xl text-[13px] font-bold flex items-center gap-1.5 select-none ${talk ? 'bg-rose-600 text-white scale-105' : 'bg-white/15 text-white'} transition`}>
-                        <Mic className={`w-5 h-5 ${talk ? 'animate-pulse' : ''}`} />{talk ? 'Đang nghe' : 'Giữ để nói'}
+                        className={`justify-self-start h-14 px-3.5 rounded-2xl text-[13px] font-bold flex items-center gap-1.5 select-none ${holding ? 'bg-rose-600 text-white scale-105' : 'bg-white/15 text-white'}`}>
+                        <Mic className={`w-5 h-5 ${holding ? 'animate-pulse' : ''}`} />{holding ? 'Đang nghe' : 'Giữ để nói'}
                     </button> : <div />}
                     <button onClick={shoot} disabled={!ready || visible.length >= max || finishing} aria-label="Chụp"
                         className="justify-self-center w-20 h-20 rounded-full border-4 border-white flex items-center justify-center disabled:opacity-40 active:scale-95 transition">

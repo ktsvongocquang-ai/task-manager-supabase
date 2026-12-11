@@ -58,8 +58,10 @@ function log(msg: string) {
     const t = ((Date.now() - T0) / 1000).toFixed(1)
     logBuf.push(`${t}s ${msg}`)
     if (logBuf.length > 400) logBuf.splice(0, logBuf.length - 400)
-    try { localStorage.setItem(LOG_KEY, JSON.stringify(logBuf)) } catch { /* bỏ qua */ }
+    // Ghi xuống máy gộp 1,5 giây/lần — ghi mỗi sự kiện làm khựng màn hình lúc đang nói
+    if (!logTimer) logTimer = setTimeout(() => { logTimer = null; try { localStorage.setItem(LOG_KEY, JSON.stringify(logBuf)) } catch { /* bỏ qua */ } }, 1500)
 }
+let logTimer: ReturnType<typeof setTimeout> | null = null
 const short = (t: string) => t.length > 40 ? `${t.slice(0, 18)}…${t.slice(-18)}` : t
 if (typeof document !== 'undefined') {
     log(`=== mở trang ${new Date().toLocaleTimeString('vi-VN')} | ${navigator.userAgent} | SR=${!!getCtor()} ios=${IS_IOS} standalone=${(navigator as unknown as { standalone?: boolean }).standalone ?? '-'}`)
