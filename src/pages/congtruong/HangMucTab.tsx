@@ -793,7 +793,7 @@ const SwipeRow = ({ children, onDelete, canDelete, busy }: { children: React.Rea
     return (
         <div className="relative overflow-hidden border-t border-slate-100" style={{ touchAction: 'pan-y' }}>
             <button type="button" onClick={onDelete} disabled={busy} aria-label="Xoá dòng này" tabIndex={dx ? 0 : -1}
-                className="absolute inset-y-0 right-0 bg-rose-600 text-white text-sm font-bold flex items-center justify-center gap-1 disabled:opacity-60" style={{ width: W }}>
+                className="absolute top-0 right-0 h-full bg-rose-600 text-white text-sm font-bold flex items-center justify-center gap-1 disabled:opacity-60" style={{ width: W }}>
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Xoá
             </button>
             <div onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}
