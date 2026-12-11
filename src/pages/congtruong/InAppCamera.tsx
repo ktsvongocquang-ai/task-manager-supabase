@@ -48,6 +48,24 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     /** start = vị trí trong lời nói lúc bấm chụp ảnh đó */
     const [shots, setShots] = useState<(Shot & { start: number; gone?: boolean })[]>([])
     const [flash, setFlash] = useState(false)
+    // ZOOM: chụm 2 ngón trên khung hình chỉ phóng HÌNH CAMERA (và ảnh chụp ra), không phóng cả trang / các nút.
+    const [zoom, setZoom] = useState(1)
+    const zoomRef = useRef(1)
+    const root = useRef<HTMLDivElement>(null)
+    const applyZoom = (z: number) => { const v = Math.max(1, Math.min(5, Math.round(z * 10) / 10)); zoomRef.current = v; setZoom(v) }
+    useEffect(() => {
+        const el = root.current
+        if (!el || review) return
+        let d0 = 0, z0 = 1
+        const dist = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
+        const start = (e: TouchEvent) => { if (e.touches.length === 2) { d0 = dist(e); z0 = zoomRef.current; e.preventDefault() } }
+        const move = (e: TouchEvent) => { if (e.touches.length === 2 && d0 > 0) { e.preventDefault(); applyZoom(z0 * dist(e) / d0) } }
+        const end = (e: TouchEvent) => { if (e.touches.length < 2) d0 = 0 }
+        const stop = (e: Event) => e.preventDefault()      // iPhone: chặn phóng cả trang
+        el.addEventListener('touchstart', start, { passive: false }); el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', end)
+        el.addEventListener('gesturestart', stop); el.addEventListener('gesturechange', stop)
+        return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('gesturestart', stop); el.removeEventListener('gesturechange', stop) }
+    }, [review])
     const [finishing, setFinishing] = useState(false)
     const shotsRef = useRef<(Shot & { start: number; gone?: boolean })[]>([])
     useEffect(() => { shotsRef.current = shots }, [shots])
@@ -91,10 +109,12 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         if (!v || !v.videoWidth || visible.length >= max || finishing) return
         micLogNote(`CHỤP ảnh ${shotsRef.current.length + 1}`)
         const start = ptt ? Date.now() : voice.mark()
-        const scale = Math.min(1, MAX_W / v.videoWidth)
+        // Đang zoom → cắt đúng phần giữa khung hình đang thấy
+        const z = zoomRef.current, sw = v.videoWidth / z, sh = v.videoHeight / z
+        const scale = Math.min(1, MAX_W / sw)
         const c = document.createElement('canvas')
-        c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale)
-        c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
+        c.width = Math.round(sw * scale); c.height = Math.round(sh * scale)
+        c.getContext('2d')!.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, c.width, c.height)
         const id = `s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
         setFlash(true); setTimeout(() => setFlash(false), 120)
         c.toBlob(b => {
@@ -309,7 +329,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     )
 
     return (
-        <div className="fixed inset-0 z-[90] bg-black text-white flex flex-col select-none">
+        <div ref={root} style={{ touchAction: 'pan-x pan-y' }} className="fixed inset-0 z-[90] bg-black text-white flex flex-col select-none">
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2">
                 <button onClick={cancel} className={`h-11 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600' : 'w-11 bg-white/15'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5" />}</button>
                 <div className="flex-1 text-center text-sm font-semibold">{title}{visible.length ? ` · ${visible.length} ảnh` : ''}</div>
@@ -317,7 +337,11 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             </div>
 
             <div className="relative flex-1 overflow-hidden">
-                <video ref={video} playsInline muted autoPlay className="absolute inset-0 w-full h-full object-cover" />
+                <video ref={video} playsInline muted autoPlay className="absolute inset-0 w-full h-full object-cover" style={{ transform: `scale(${zoom})` }} />
+                <div className="absolute top-3 inset-x-0 flex justify-center gap-1.5">
+                    {[1, 2, 3].map(z => <button key={z} type="button" onClick={() => applyZoom(z)} className={`min-w-[44px] h-9 px-2 rounded-full text-[13px] font-bold ${Math.round(zoom) === z && Math.abs(zoom - z) < 0.05 ? 'bg-amber-400 text-black' : 'bg-black/55 text-white'}`}>{z}x</button>)}
+                    {![1, 2, 3].some(z => Math.abs(zoom - z) < 0.05) && <span className="h-9 px-3 rounded-full bg-amber-400 text-black text-[13px] font-bold flex items-center">{zoom.toFixed(1)}x</span>}
+                </div>
                 {!ready && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">Đang mở camera…</div>}
                 {flash && <div className="absolute inset-0 bg-white/70" />}
                 {/* Chữ đang nói hiện ngay trên khung hình */}
@@ -335,7 +359,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12e</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12f</button>
                 </div>
             </div>
 
