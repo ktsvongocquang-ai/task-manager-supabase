@@ -362,13 +362,17 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                 {ptt ? (holding ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
                                     : voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
-                            <div className="mt-1 text-base leading-snug min-h-[1.5rem]">{(shown[curShot.id] ?? curShot.text) || <span className="text-white/40">{ptt ? '' : '…'}</span>}</div>
+                            <div className="mt-1 flex items-start gap-2">
+                                <div className="flex-1 min-w-0 text-base leading-snug min-h-[1.5rem]">{(shown[curShot.id] ?? curShot.text) || <span className="text-white/40">{ptt ? '' : '…'}</span>}</div>
+                                {ptt && !holding && (shown[curShot.id] || '').trim() && <button type="button" onClick={() => { if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null } setTalk(null); setEdits(e => ({ ...e, [curShot.id]: '' })) }}
+                                    className="shrink-0 h-9 px-3 rounded-full bg-white/20 text-[13px] font-bold text-white">Xoá · nói lại</button>}
+                            </div>
                         </div>
                     ) : <div className="rounded-2xl bg-black/50 px-3 py-2 text-[13px] text-white/85 text-center">{hint}</div>}
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12i</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12k</button>
                 </div>
             </div>
 
