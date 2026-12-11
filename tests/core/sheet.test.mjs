@@ -36,7 +36,7 @@ test('lần đầu khớp theo tên, lần sau theo ID kể cả khi đổi tên
   assert.deepEqual(p.updates[0].patch.tags, ['sheet']);
   assert.equal(p.inserts.length, 1);
   assert.equal(p.inserts[0].values.name, 'Trần thạch cao (Tầng 1)');
-  assert.deepEqual(p.results[0], { row: 3, id: 'a', loi_mo: 2, qua_han: 1, cho_kiem: 1 });
+  assert.deepEqual(p.results[0], { row: 3, id: 'a', loi_mo: 2, qua_han: 1, cho_kiem: 1, ghi_chu: p.results[0].ghi_chu });
   assert.deepEqual(p.orphans.map(t => t.id), ['b']);          // không xoá, chỉ báo
 
   const p2 = planSync([{ ...existing[0], tags: ['sheet'] }], [{ row: 9, id: 'a', name: 'Chà bả ĐỔI TÊN', area: 'Tầng 1', start: '2026-11-26', end: '2026-12-02', progress: 70 }], '2026-12-08');
@@ -49,7 +49,7 @@ test('100% nhưng còn lỗi mở → giữ Đang làm và ghi chú cho Sheet; h
   const t = { id: 'a', name: 'Sơn', tags: ['sheet'], issues: [iss('i1')] };
   const p = planSync([t], [{ row: 2, id: 'a', name: 'Sơn', progress: 100 }]);
   assert.equal(p.updates[0].patch.status, 'DOING');
-  assert.match(p.results[0].ghi_chu, /Còn 1 lỗi mở/);
+  assert.match(p.results[0].ghi_chu, /^Lỗi mở: L[0-9A-Z]{4} — app giữ "Đang làm"/);
   const q = planSync([{ ...t, issues: [iss('i1', { status: 'RESOLVED' })] }], [{ row: 2, id: 'a', name: 'Sơn', progress: 100 }]);
   assert.equal(q.updates[0].patch.status, 'DONE');
 });
@@ -88,4 +88,35 @@ test('nhắc báo cáo chủ nhà: bỏ qua công trình đã gửi, nhắc ngư
   _setDbForTest(fakeDb(s));
   const r2 = await runClientReminder({ session: 'sang', force: true });
   assert.equal(r2.reminded.length, 0, 'đã gửi thì không nhắc: ' + names.join(','));
+});
+
+test('đội phụ trách đồng bộ 2 chiều: lần đầu theo Sheet; Sheet sửa → app theo (lỗi của đội cũ đi theo); app sửa → trả về Sheet; Sheet không có cột thì không đụng', () => {
+  const base = { id: 'a', name: 'Sơn', progress: 0, status: 'TODO', tags: ['sheet'], issues: [iss('i1', { team: 'Tổ sơn' }), iss('i2', { team: 'Tổ điện' })] };
+  const row = extra => ({ row: 2, id: 'a', name: 'Sơn', progress: 0, ...extra });
+  // Sheet không gửi cột đội → không đổi gì về đội
+  let p = planSync([{ ...base, subcontractor: 'Tổ sơn' }], [row({})]);
+  assert.equal(p.updates.length, 0); assert.equal(p.results[0].doi, undefined);
+  // lần đầu, Sheet có đội → app lấy theo, ghi nhớ nhãn; lỗi đang ghi cho đội cũ của hạng mục đi theo
+  p = planSync([{ ...base, subcontractor: 'Tổ sơn' }], [row({ team: 'Sơn Bảo Ngọc' })]);
+  assert.equal(p.updates[0].patch.subcontractor, 'Sơn Bảo Ngọc');
+  assert.deepEqual(p.updates[0].patch.tags, ['sheet', 'sheet_team:Sơn Bảo Ngọc']);
+  assert.deepEqual(p.updates[0].patch.issues.map(i => i.team), ['Sơn Bảo Ngọc', 'Tổ điện']);
+  // lần đầu, Sheet trống mà app đã gán → trả về cho Sheet ghi
+  p = planSync([{ ...base, subcontractor: 'Tổ sơn' }], [row({ team: '' })]);
+  assert.equal(p.results[0].doi, 'Tổ sơn'); assert.equal(p.updates[0].patch.subcontractor, undefined);
+  // đã khớp, không ai sửa → không làm gì
+  const synced = { ...base, subcontractor: 'Tổ sơn', tags: ['sheet', 'sheet_team:Tổ sơn'] };
+  p = planSync([synced], [row({ team: 'Tổ sơn' })]);
+  assert.equal(p.updates.length, 0); assert.equal(p.results[0].doi, undefined);
+  // app đổi tên đội → trả về Sheet, nhãn theo tên mới
+  p = planSync([{ ...synced, subcontractor: 'Sơn nước Bảo Ngọc' }], [row({ team: 'Tổ sơn' })]);
+  assert.equal(p.results[0].doi, 'Sơn nước Bảo Ngọc');
+  assert.deepEqual(p.updates[0].patch.tags, ['sheet', 'sheet_team:Sơn nước Bảo Ngọc']);
+  // cả 2 cùng sửa → Sheet thắng
+  p = planSync([{ ...synced, subcontractor: 'Đội A' }], [row({ team: 'Đội B' })]);
+  assert.equal(p.updates[0].patch.subcontractor, 'Đội B'); assert.equal(p.results[0].doi, undefined);
+  // dòng mới trên Sheet có đội → hạng mục mới mang đội đó
+  p = planSync([], [{ row: 5, id: '', name: 'Ốp lát', start: '2026-12-01', end: '2026-12-03', progress: 0, team: 'Tổ ốp lát' }]);
+  assert.equal(p.inserts[0].values.subcontractor, 'Tổ ốp lát');
+  assert.deepEqual(p.inserts[0].values.tags, ['sheet', 'sheet_team:Tổ ốp lát']);
 });
