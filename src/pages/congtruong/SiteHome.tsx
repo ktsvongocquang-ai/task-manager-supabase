@@ -127,7 +127,7 @@ export const SiteHome = () => {
     const sheetLink = useSheetLink(selectedProjectId || '')
     // Hạng mục thêm tay trong app (thẻ 'app') là hạng mục thật như của Sheet — không bị coi là mẫu cũ.
     const isPlan = (t: { tags?: string[] | null }) => (t.tags || []).includes('sheet') || (t.tags || []).includes('app')
-    const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => isPlan(t) || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
+    const progressTasks = useMemo(() => sheetLinked ? tasks.filter(t => isPlan(t) || (t.tags || []).includes('loi-chung') || (Array.isArray(t.issues) && t.issues.length > 0)) : tasks, [tasks, sheetLinked])
 
     useEffect(() => {
         if (!isRestrictedRole || !profile?.id) { setAssignedProjectIds(null); return }

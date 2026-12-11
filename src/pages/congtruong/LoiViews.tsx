@@ -7,7 +7,7 @@ import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
 import {
     CAUSES, DEFAULT_FLOORS, codeAbbr, defectCode, newDefectCode, DEFAULT_TEAMS, DUE_DAYS, NO_TEAM, allIssues, beforePhotos, computeRow, distinctValues, filterIssues, fold, isWaitingCheck,
-    locationOf, teamSummary, todayLocal,
+    locationOf, teamSummary, todayLocal, GENERAL_NAME, GENERAL_TAG, isGeneralTask,
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
@@ -89,6 +89,8 @@ interface CaptureProps {
     onClose: () => void
     projectName?: string
     authorName?: string
+    /** Đội điền sẵn (mở từ danh sách lỗi đang lọc theo 1 đội) */
+    presetTeam?: string
     /** Ảnh + lời nói đã chụp sẵn ở màn chụp chung → vào thẳng form, không mở lại máy ảnh */
     initialShots?: Shot[]
 }
@@ -99,7 +101,7 @@ let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
 type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 
-export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, initialShots }: CaptureProps) => {
+export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, initialShots, presetTeam }: CaptureProps) => {
     const today = todayLocal()
     const opts = useIssueOptions(tasks)
     const { all: allTeams } = useProjectTeams(projectId)
@@ -110,7 +112,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const [area, setArea] = useState(last.area || '')
     // Đã gán đội / hạng mục cho từng ảnh ở màn xem lại → form lấy sẵn theo ảnh đầu, không bắt chọn lại.
     const seed = (initialShots || []).find(x => x.team || x.taskId || x.taskName)
-    const [team, setTeam] = useState(fixedTask?.subcontractor || seed?.team || last.team || '')
+    const [team, setTeam] = useState(presetTeam || fixedTask?.subcontractor || seed?.team || last.team || '')
     const [taskId, setTaskId] = useState(fixedTask?.id || seed?.taskId || '')
     const [taskQ, setTaskQ] = useState('')
     const [title, setTitle] = useState('')
@@ -147,7 +149,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
                 // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: ngày giờ chụp (dd/mm/yyyy hh:mm, đặt đầu dòng để không bao giờ bị cắt) · công trình · vị trí. Không ghi hạn.
-                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName].filter(Boolean).join(' · '), [when, projectName, locationOf(i)].filter(Boolean).join(' · ')] }
+                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName === GENERAL_NAME ? '' : b.taskName].filter(Boolean).join(' · '), [when, projectName, locationOf(i)].filter(Boolean).join(' · ')] }
                 for (let k = 0; k < b.urls.length; k++) {
                     const raw = await fetch(b.urls[k]).then(r => r.blob())
                     const out = await stampImage(raw, text)
@@ -204,7 +206,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     // Hạng mục gợi ý: của đội vừa chọn trước, rồi các hạng mục đang làm
     const taskChoices = (() => {
         const q = fold(taskQ)
-        const scored = tasks.map(t => {
+        const scored = tasks.filter(t => !isGeneralTask(t)).map(t => {
             const r = computeRow(t, [], [], today)
             const sameTeam = !!team && fold(t.subcontractor) === fold(team)
             return { t, score: (sameTeam ? 2 : 0) + (r.running ? 1 : 0) - (r.done ? 1 : 0) }
@@ -237,7 +239,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     }, [photos])
 
     /** Mọi lỗi đã gán đủ ở màn xem lại (đội + hạng mục) → form không hỏi lại đội / hạng mục. */
-    const assigned = groups.length > 0 && groups.every(g => !!g.team && (!!fixedTask || (!!g.taskId && tasks.some(t => t.id === g.taskId)) || !!g.taskName))
+    const assigned = groups.length > 0 && groups.every(g => !!g.team)
     const ready = assigned && groups.every(g => !!g.text)
     useEffect(() => {
         if (!direct.current || !groups.length) return
@@ -248,7 +250,6 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const save = async (keepGoing: boolean, fromReview = false) => {
         // Mỗi lỗi dùng đội / hạng mục gán riêng ở màn xem lại; lỗi nào chưa gán thì dùng lựa chọn chung của form.
         if (groups.some(g => !(g.team || team).trim())) { setErr('Chọn đội chịu trách nhiệm — lỗi không có đội thì không ai sửa.'); teamBox.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
-        if (groups.some(g => !(g.taskId && tasks.some(t => t.id === g.taskId)) && !g.taskName && !task)) { setErr('Chọn hạng mục của lỗi.'); return }
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
         const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
         const missing = groups.findIndex(g => !titleOf(g))
@@ -275,7 +276,16 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 }
             }
             if (!gTask) gTask = task
-            if (!gTask) { setSaving(false); setBatch(nextBatch); setErr('Chọn hạng mục của lỗi.'); return }
+            if (!gTask) {       // không gán hạng mục → lỗi vào "túi chung" của công trình (tạo 1 lần), vẫn có đội + vị trí
+                gTask = tasks.find(isGeneralTask) || made.get(GENERAL_TAG) || null
+                if (!gTask) {
+                    const row = { project_id: projectId, name: GENERAL_NAME, category: 'Phát sinh', subcontractor: null, status: 'TODO', progress: 0, budget: 0, spent: 0, days: 1,
+                        start_date: today, end_date: today, checklist: [], dependencies: [], issues: [], tags: [GENERAL_TAG], approved: false }
+                    const r = await supabase.from('construction_tasks').insert(row).select('id, name').single()
+                    if (r.error || !r.data) { setSaving(false); setBatch(nextBatch); setErr(`Không lưu được lỗi chưa gán hạng mục: ${r.error?.message || 'mất kết nối'}. Chọn một hạng mục rồi lưu lại.`); return }
+                    gTask = { id: r.data.id as string, name: r.data.name as string }; made.set(GENERAL_TAG, gTask)
+                }
+            }
             const gTeam = (g.team || team).trim()
             const trade = allTeams.find(x => fold(x.name) === fold(gTeam))?.trade || ''
             const code = newDefectCode(codes, codeAbbr(trade || gTeam), today); codes.push(code)
@@ -355,7 +365,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 </div>
             </div>
         </div>}
-        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks} floorOpts={opts.floors} areaOpts={opts.areas} hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
+        {cam && <InAppCamera title="Chụp lỗi" mode="loi" teamOpts={opts.teams} taskOpts={fixedTask ? undefined : tasks.filter(t => !isGeneralTask(t))} floorOpts={opts.floors} areaOpts={opts.areas} defaultTeam={presetTeam} hint="Bấm chụp rồi nói lỗi luôn — VD: gạch bộp 2 viên sát cửa" onDone={fromCam}
             onCancel={() => setCam(false)} onUnavailable={() => { camBroken = true; setCam(false) }} />}
         {directing && <div className="fixed inset-0 z-[85] bg-white flex flex-col items-center justify-center gap-3 text-slate-700">
             <Loader2 className="w-7 h-7 animate-spin text-[#7A1216]" /><p className="text-sm font-semibold">Đang lưu {groups.length > 1 ? `${groups.length} lỗi` : 'lỗi'}…</p>
@@ -420,7 +430,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                     {/* 4. Hạng mục (tự chọn nếu đội chỉ có 1 việc đang chạy) */}
                     {!fixedTask && !assigned && (
                         <div>
-                            <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Hạng mục <span className="text-rose-600">*</span> {task && <span className="text-slate-900">· {task.name}</span>}</p>
+                            <p className="text-[12px] font-semibold text-slate-500 mb-1.5">Hạng mục <span className="font-normal">(bỏ trống vẫn lưu được)</span> {task && <span className="text-slate-900">· {task.name}</span>}</p>
                             {!task ? (
                                 <>
                                     <div className="relative mb-1.5">
@@ -520,10 +530,12 @@ interface ListProps {
     authorName?: string
     onOpenTask: (taskId: string) => void
     initialFilter?: IssueFilter
+    /** Đang lọc theo 1 đội → nút thêm lỗi nhanh cho đúng đội đó */
+    onAddForTeam?: (team: string) => void
 }
 
 /** Danh sách lỗi có bộ lọc đội / hạng mục / tầng / trạng thái; xuất PDF đúng bộ lọc đang chọn. */
-export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpenTask, initialFilter }: ListProps) => {
+export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpenTask, initialFilter, onAddForTeam }: ListProps) => {
     const today = todayLocal()
     const [f, setF] = useState<IssueFilter>({ status: 'open', ...initialFilter, today })
     const [showTeams, setShowTeams] = useState(false)
@@ -646,6 +658,10 @@ export const IssueListView = ({ tasks, projectId, projectName, authorName, onOpe
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
                 {busy ? 'Đang tạo PDF…' : `Gửi PDF ${shown.length} lỗi${f.team ? ` cho ${f.team}` : ''}`}
             </button>
+            {onAddForTeam && f.team && f.team !== NO_TEAM && <button onClick={() => onAddForTeam(f.team!)}
+                className="w-full py-3 rounded-xl bg-[#7A1216] text-white text-sm font-bold flex items-center justify-center gap-2">
+                <Camera className="w-4 h-4" />Thêm lỗi cho {f.team}
+            </button>}
             <button onClick={shareLink} disabled={linkBusy}
                 className="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
                 {linkBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}

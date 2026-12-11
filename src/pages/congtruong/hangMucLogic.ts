@@ -35,6 +35,11 @@ export const CAUSES: { value: IssueCause; label: string }[] = [
     { value: 'cdt_doi', label: 'CĐT đổi ý' },
 ]
 
+/** Hạng mục "túi chung" của công trình: chứa lỗi chưa gán hạng mục. Không phải việc thi công → không tính tiến độ, không báo trễ. */
+export const GENERAL_TAG = 'loi-chung'
+export const GENERAL_NAME = 'Chưa gán hạng mục'
+export const isGeneralTask = (t: { tags?: string[] | null }) => (t.tags || []).includes(GENERAL_TAG)
+
 export interface TaskLike {
     id: string; name: string; status?: string | null; progress?: number | null
     start_date?: string | null; end_date?: string | null; budget?: number | null
@@ -133,7 +138,7 @@ export function computeRow(t: TaskLike, logs: LogLike[], exps: ExpenseLike[], to
     const forecast = forecastOf(t)
 
     const flags: RowFlag[] = []
-    if (!done && t.end_date && t.end_date < today) flags.push({ key: 'late', label: `Trễ ${daysBetween(t.end_date, today)} ngày` })
+    if (!done && t.end_date && t.end_date < today && !isGeneralTask(t)) flags.push({ key: 'late', label: `Trễ ${daysBetween(t.end_date, today)} ngày` })
     else if (!done && t.end_date && forecast && forecast > t.end_date) flags.push({ key: 'forecast_late', label: `Dự kiến trễ ${daysBetween(t.end_date, forecast)} ngày` })
     if (overdueIssues) flags.push({ key: 'overdue_issue', label: `${overdueIssues} lỗi quá hạn` })
     if (done && open.length) flags.push({ key: 'done_with_issues', label: `Xong nhưng còn ${open.length} lỗi` })
@@ -276,6 +281,7 @@ export function weekGoals<T extends TaskLike>(tasks: T[], today: string): WeekGo
     const dow = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7   // 0 = thứ Hai
     const from = addDaysIso(today, -dow), to = addDaysIso(from, 6)
     const byEnd = (a: T, b: T) => String(a.end_date).localeCompare(String(b.end_date))
+    tasks = tasks.filter(t => !isGeneralTask(t))
     const due = tasks.filter(t => t.end_date && t.end_date >= from && t.end_date <= to).sort(byEnd)
     const carried = tasks.filter(t => t.end_date && t.end_date < from && !isTaskDone(t)).sort(byEnd)
     const done = due.filter(isTaskDone).length

@@ -80,6 +80,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [toast, setToast] = useState('')
     const tasksRef = useRef(tasks); tasksRef.current = tasks
     const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
+    const [presetTeam, setPresetTeam] = useState<string | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
     const [pendingNote, setPendingNote] = useState(0)
     const engineerId = useAuthStore(s => s.profile?.id) || null
@@ -199,7 +200,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {/* 2 nút = 2 việc: CHỤP LỖI (ra lỗi có đội, hạng mục, mã) và BÁO CÁO (trong đó có nút chụp ảnh thi công, ảnh lưu ngay) */}
             <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — vào Báo cáo để chụp ảnh thi công, thấy lỗi thì bấm Chụp lỗi.'}</p>
             {canWrite && <div className="grid grid-cols-3 gap-2">
-                <button onClick={() => { setIssueSeed(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
+                <button onClick={() => { setIssueSeed(undefined); setPresetTeam(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
                     <Camera className="w-7 h-7" />Chụp lỗi
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
@@ -276,7 +277,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {mode === 'today' && <p className="text-[12px] font-semibold text-slate-500 px-1 pt-1">Lỗi · {totals.open} đang mở</p>}
 
             {view === 'loi' ? (
-                <IssueListView key={loiKey} tasks={tasks} projectId={projectId} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} />
+                <IssueListView key={loiKey} tasks={tasks} projectId={projectId} projectName={projectName} authorName={authorName} initialFilter={loiFilter} onOpenTask={id => setOpenId(id)} onAddForTeam={canWrite ? team => { setIssueSeed(undefined); setPresetTeam(team); setCapture(null) } : undefined} />
             ) : <>
                 <div className="flex gap-1.5 flex-wrap">
                     {([['issue', 'Có vấn đề'], ['running', 'Đang làm'], ['all', 'Tất cả']] as const).map(([v, label]) => (
@@ -300,8 +301,8 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
 
             {capture !== undefined && (
                 <CaptureIssue projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} fixedTask={capture}
-                    initialShots={issueSeed}
-                    onClose={() => { setCapture(undefined); setIssueSeed(undefined) }}
+                    initialShots={issueSeed} presetTeam={presetTeam}
+                    onClose={() => { setCapture(undefined); setIssueSeed(undefined); setPresetTeam(undefined) }}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
             )}
 

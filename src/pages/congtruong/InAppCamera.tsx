@@ -29,11 +29,13 @@ interface Props {
     /** Gợi ý tầng / khu vực cho ô "Vị trí?" */
     floorOpts?: string[]
     areaOpts?: string[]
+    /** Đội điền sẵn cho mọi ảnh (mở từ danh sách lỗi đang lọc theo 1 đội) */
+    defaultTeam?: string
 }
 
 const MAX_W = 1600
 
-export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note', teamOpts, taskOpts, floorOpts, areaOpts }: Props) => {
+export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max = 30, mode = 'note', teamOpts, taskOpts, floorOpts, areaOpts, defaultTeam }: Props) => {
     /** Chữ đã sửa tay ở bước xem lại (ưu tiên hơn chữ nghe được) */
     const [edits, setEdits] = useState<Record<string, string>>({})
     const [review, setReview] = useState(false)
@@ -152,7 +154,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     /** Đội / hạng mục áp cho từng ảnh: của chính nó, không có thì lấy theo ảnh lỗi gần nhất phía trên. */
     const eff: Record<string, Own & { inheritedTeam?: boolean; inheritedTask?: boolean; inheritedPlace?: boolean }> = {}
     {
-        let lastTeam = '', lastTask: Own = {}, lastPlace: Own = {}
+        let lastTeam = (defaultTeam || '').trim(), lastTask: Own = {}, lastPlace: Own = {}
         for (const v of visible) {
             if (!isBad(v.id)) continue
             const o = own[v.id] || {}
@@ -186,7 +188,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const nKem = visible.length - visible.filter(v => (shown[v.id] || '').trim()).length - (visible.some(v => (shown[v.id] || '').trim()) ? 0 : 1)
     /** Lỗi nào cũng đã có mô tả + đội (+ hạng mục) → bấm 1 lần là lưu luôn, khỏi qua bước điền form. */
     const allSet = mode === 'loi' && canAssign && nLoi > 0 && Array.from({ length: nLoi }, (_, g) => visible.filter((_v, i) => gi[i] === g)).every(ps =>
-        ps.some(v => (shown[v.id] || '').trim()) && ps.some(v => eff[v.id]?.team) && (!taskOpts || ps.some(v => eff[v.id]?.taskId || eff[v.id]?.taskName)))
+        ps.some(v => (shown[v.id] || '').trim()) && ps.some(v => eff[v.id]?.team))
     allSetRef.current = allSet
     if (review) return (
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
@@ -223,7 +225,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                 {eff[s.id]?.team || 'Của ai?'}</button>
                             <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'task'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'task' ? null : { id: s.id, kind: 'task' }) }}
                                 className={`min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${eff[s.id]?.taskName ? (eff[s.id]?.inheritedTask ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
-                                {eff[s.id]?.taskName || 'Hạng mục?'}</button>
+                                {eff[s.id]?.taskName || 'Hạng mục (nếu có)'}</button>
                             <button type="button" aria-expanded={pick?.id === s.id && pick.kind === 'place'} onClick={() => { setPickQ(''); setPick(p => p?.id === s.id && p.kind === 'place' ? null : { id: s.id, kind: 'place' }) }}
                                 className={`min-w-0 px-2.5 min-h-[40px] rounded-lg text-[13px] text-left truncate border ${placeOf(s.id) ? (eff[s.id]?.inheritedPlace ? 'border-slate-200 text-slate-600 bg-slate-50' : 'border-slate-900 text-slate-900 font-semibold bg-white') : 'border-dashed border-slate-300 text-slate-600 bg-white'}`}>
                                 {placeOf(s.id) || 'Vị trí?'}</button>
@@ -273,7 +275,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                {mode === 'loi' && canAssign && !allSet && visible.length > 0 && <p className={`text-[12px] mb-1.5 text-center ${need ? 'text-rose-700 font-semibold' : 'text-slate-500'}`}>Mỗi lỗi cần: mô tả, Của ai{taskOpts ? ', Hạng mục' : ''}. Vị trí không bắt buộc.</p>}
+                {mode === 'loi' && canAssign && !allSet && visible.length > 0 && <p className={`text-[12px] mb-1.5 text-center ${need ? 'text-rose-700 font-semibold' : 'text-slate-500'}`}>Mỗi lỗi cần: mô tả và Của ai. Hạng mục, vị trí bỏ trống vẫn lưu được.</p>}
                 <button onClick={use} disabled={!visible.length} className={`w-full py-3.5 rounded-xl text-white font-bold disabled:opacity-40 ${allSet ? 'bg-[#7A1216]' : mode === 'loi' && canAssign ? 'bg-slate-400' : 'bg-slate-900'}`}>{mode === 'loi' && canAssign ? `Lưu ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : mode === 'note' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
