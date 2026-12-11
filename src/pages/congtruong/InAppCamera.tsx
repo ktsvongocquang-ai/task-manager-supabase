@@ -83,6 +83,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     // Camera GIỮ CHẠY cả khi sang màn Xem lại: tắt rồi mở lại làm iPhone đổi đường tiếng → mic "đang nghe" mà không ra chữ, và còn hỏi lại quyền camera.
     // Chỉ tắt camera khi người dùng chạm vào ô chữ ở màn Xem lại (iPhone khoá mic bàn phím khi trang còn giữ camera).
     const opened = useRef(false)
+    const [camKey, setCamKey] = useState(0)
     const camLive = () => !!stream.current && stream.current.getVideoTracks().some(t => t.readyState === 'live')
     const stopCam = () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setReady(false) }
     useEffect(() => {
@@ -95,20 +96,22 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             .then(s => {
                 if (dead) { s.getTracks().forEach(t => t.stop()); return }
                 stream.current = s; opened.current = true
+                // iPhone tự ngắt camera (đổi đường tiếng, app khác chiếm) → mở lại ngay, không để khung hình đen
+                s.getVideoTracks().forEach(t => t.addEventListener('ended', () => { if (stream.current === s) { micLogNote('camera bị ngắt → mở lại'); stream.current = null; setReady(false); setCamKey(k => k + 1) } }))
                 attach(s)
                 // Camera vừa phải mở lại sau màn xem lại (đã có ảnh): mở mic ngay khi camera chạy xong
                 if (!ptt && shotsRef.current.some(x => !x.gone)) setTimeout(() => { if (!dead) wake.current() }, 400)
             })
             .catch(() => { if (!dead && !opened.current) unavailable.current() })
         return () => { dead = true }
-    }, [review])
+    }, [review, camKey])
     useEffect(() => () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null }, [])
 
     const shoot = () => {
         const v = video.current
         if (!v || !v.videoWidth || visible.length >= max || finishing) return
         micLogNote(`CHỤP ảnh ${shotsRef.current.length + 1}`)
-        const start = ptt ? Date.now() : voice.mark()
+        const start = ptt ? (voice.mark(), Date.now()) : voice.mark()   // chụp lỗi: mic bật sẵn để giữ nút là nói được ngay, nhưng không lấy chữ khi chưa giữ
         // Đang zoom → cắt đúng phần giữa khung hình đang thấy
         const z = zoomRef.current, sw = v.videoWidth / z, sh = v.videoHeight / z
         const scale = Math.min(1, MAX_W / sw)
@@ -156,7 +159,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const closeHold = () => {
         const t = talkRef.current
         if (t) { const text = appendSpoken(t.base, voice.between(t.from, null).trim()); setEdits(e => ({ ...e, [t.id]: text })); setTalk(null) }
-        voice.rest()
+        // KHÔNG tắt mic ở đây: trên iPhone, tắt lượt nghe khi camera đang chạy làm camera đen hình. Mic cứ nghe nền, nhưng chữ CHỈ được lấy trong lúc giữ nút.
     }
     const holdDown = (id: string | undefined) => {
         if (!id) return
@@ -241,7 +244,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
             <div className="flex items-center gap-2 px-3 pt-[max(env(safe-area-inset-top),12px)] pb-2 bg-white border-b border-slate-200">
-                <button onClick={() => { endTalk(); if (ptt || !camLive()) voice.rest(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
+                <button onClick={() => { endTalk(); if (!camLive()) voice.rest(); setReview(false) }} className="h-10 px-3 rounded-full bg-slate-100 text-sm font-semibold text-slate-700">‹ Chụp thêm</button>
                 <div className="flex-1 text-center text-sm font-bold text-slate-900">Xem lại {visible.length} ảnh</div>
                 <button onClick={cancel} className={`h-10 rounded-full flex items-center justify-center text-[13px] font-bold ${sureQuit ? 'px-3 bg-rose-600 text-white' : 'w-10 bg-slate-100'}`} aria-label="Huỷ">{sureQuit ? `Bỏ ${visible.length} ảnh?` : <X className="w-5 h-5 text-slate-600" />}</button>
             </div>
@@ -350,7 +353,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         <div className="w-full rounded-2xl bg-black/65 backdrop-blur px-3 py-2.5">
                             <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                                 <Mic className={`w-4 h-4 ${(ptt ? !!talk : voice.on) ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
-                                {ptt ? (talk ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: cần mô tả thì giữ nút mic để nói (không bắt buộc)`)
+                                {ptt ? (talk ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
                                     : voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
                             <div className="mt-1 text-base leading-snug min-h-[1.5rem]">{(shown[curShot.id] ?? curShot.text) || <span className="text-white/40">{ptt ? '' : '…'}</span>}</div>
@@ -359,7 +362,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12f</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12g</button>
                 </div>
             </div>
 
