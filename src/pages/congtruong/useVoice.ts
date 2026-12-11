@@ -133,6 +133,21 @@ function engineBetween(a: number, b: number | null): string {
         ? words(full()).slice(a, b ?? undefined).join(' ')
         : [...E.baseSegs, ...E.curSegs].slice(a, b ?? undefined).map(x => x.trim()).filter(Boolean).join(' ')
 }
+/**
+ * Nghỉ mic NGAY (giữ nguyên chữ đã nghe). Dùng khi sắp mở lại camera: iPhone đổi đường tiếng lúc camera bật,
+ * lượt nghe đang chạy sẽ "điếc" mà không báo gì → tắt hẳn ở đây, cú chạm chụp kế tiếp mở lượt nghe mới.
+ */
+function engineRest() {
+    log('nghỉ mic (sắp mở lại camera)')
+    E.want = false
+    const r = E.rec
+    if (r) {
+        E.base = full(); E.cur = ''; E.baseSegs = [...E.baseSegs, ...E.curSegs]; E.curSegs = []
+        E.rec = null     // onend của lượt cũ sẽ bị bỏ qua, không tự bật lại
+        try { r.stop() } catch { /* bỏ qua */ }
+    }
+    E.on = false; E.quick = 0; emit()
+}
 function engineOff() { log('tắt mic (không ai dùng 20s)'); E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
 function hold() { E.holders++; if (E.idle) { clearTimeout(E.idle); E.idle = null } }
 function unhold() {
@@ -204,5 +219,5 @@ export function useDictation() {
     /** Chờ câu cuối được máy chốt (không tắt mic). */
     const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
     const cancel = () => { /* mic tự tắt sau 20 giây không ai dùng */ }
-    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween }
+    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest }
 }
