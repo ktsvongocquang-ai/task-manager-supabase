@@ -151,6 +151,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         setTalk({ id, from: voice.mark(), base: cur[id] || '' })   // mark() bật lại mic nếu máy đã tự tắt (đang trong cú chạm)
     }
     const allSetRef = useRef(false)
+    const giRef = useRef<Record<string, number>>({})
     // GIỮ ĐỂ NÓI (màn chụp lỗi): nhấn giữ → mic bật, chữ đổ vào ảnh vừa chụp; thả ra → chờ 0,7 giây chốt chữ rồi tắt mic hẳn.
     const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     /** Ngón tay đang đè nút — đổi màu nút / băng chữ NGAY lúc nhấn và lúc thả (việc chốt mấy chữ cuối chạy ngầm phía sau) */
@@ -180,6 +181,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         holdTimer.current = setTimeout(() => { holdTimer.current = null; closeHold() }, 500)
     }
     useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
+    const [join, setJoin] = useState<Record<string, boolean>>({})
     const [bad, setBad] = useState<Record<string, boolean>>({})
     // Gán "của ai" + hạng mục cho từng ảnh lỗi. Ảnh chưa gán thì dùng theo ảnh lỗi ngay phía trên (gán 1 lần cho cả loạt).
     type Own = { team?: string; taskId?: string; taskName?: string; floor?: string; area?: string }
@@ -194,7 +196,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         const list = shotsRef.current
         list.filter(s => s.gone).forEach(s => URL.revokeObjectURL(s.url))
         onDone(list.filter(s => !s.gone).map(s => ({ id: s.id, blob: s.blob, url: s.url, text: (shown[s.id] || '').trim(), isIssue: mode === 'mix' && !!bad[s.id],
-            team: eff[s.id]?.team, taskId: eff[s.id]?.taskId, taskName: eff[s.id]?.taskName, floor: eff[s.id]?.floor, area: eff[s.id]?.area })))
+            team: eff[s.id]?.team, taskId: eff[s.id]?.taskId, taskName: eff[s.id]?.taskName, floor: eff[s.id]?.floor, area: eff[s.id]?.area,
+            group: mode === 'loi' ? giRef.current[s.id] : undefined })))
     }
     // Thoát khi đã có ảnh: bấm X lần 1 chỉ hỏi, lần 2 mới bỏ — khỏi mất cả loạt ảnh vì chạm nhầm
     const [sureQuit, setSureQuit] = useState(false)
@@ -239,13 +242,15 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const placeOf = (id: string) => [eff[id]?.floor, eff[id]?.area].map(x => (x || '').trim()).filter(Boolean).join(' · ')
     const curShot = visible[visible.length - 1]
 
-    const gi = groupIndex(visible.map(v => shown[v.id] || ''))
+    // Chụp lỗi: MỖI ẢNH = 1 LỖI (mô tả không bắt buộc). Ảnh chụp thêm góc khác của cùng lỗi thì bấm "Gộp lỗi trên".
+    const gi = mode === 'loi' ? (() => { let g = -1; return visible.map((v, i) => { if (i === 0 || !join[v.id]) g++; return g }) })() : groupIndex(visible.map(v => shown[v.id] || ''))
     const nLoi = visible.length ? Math.max(...gi) + 1 : 0
-    const nKem = visible.length - visible.filter(v => (shown[v.id] || '').trim()).length - (visible.some(v => (shown[v.id] || '').trim()) ? 0 : 1)
+    const nKem = mode === 'loi' ? visible.length - nLoi : visible.length - visible.filter(v => (shown[v.id] || '').trim()).length - (visible.some(v => (shown[v.id] || '').trim()) ? 0 : 1)
     /** Lỗi nào cũng đã có mô tả + đội (+ hạng mục) → bấm 1 lần là lưu luôn, khỏi qua bước điền form. */
     const allSet = mode === 'loi' && canAssign && nLoi > 0 && Array.from({ length: nLoi }, (_, g) => visible.filter((_v, i) => gi[i] === g)).every(ps =>
-        ps.some(v => (shown[v.id] || '').trim()) && ps.some(v => eff[v.id]?.team))
+        ps.some(v => eff[v.id]?.team))
     allSetRef.current = allSet
+    giRef.current = Object.fromEntries(visible.map((v, i) => [v.id, gi[i]]))
     if (review) return (
         <div className="fixed inset-0 z-[90] bg-slate-50 flex flex-col">
             {view !== null && <PhotoViewer urls={visible.map(v => v.url)} start={view} title="Xem ảnh" onClose={() => setView(null)} />}
@@ -256,12 +261,12 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                 {goneCount > 0 && <button type="button" onClick={undo} className="w-full py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">Đã bỏ {goneCount} ảnh · Hoàn tác</button>}
-                {visible.some(v => !(shown[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">Ảnh chưa có chữ: bấm Nói ở ảnh đó rồi đọc.</p>}
+                {visible.some(v => !(shown[v.id] || '').trim()) && <p className="text-[13px] text-slate-600">{mode === 'loi' ? 'Mỗi ảnh là 1 lỗi. Mô tả không bắt buộc — cần thì bấm Nói hoặc gõ.' : 'Ảnh chưa có chữ: bấm Nói ở ảnh đó rồi đọc.'}</p>}
                 {visible.map((s, i) => (
                     <div key={s.id} className="flex flex-wrap gap-2.5 bg-white rounded-xl border border-slate-200 p-2">
                         <button type="button" onClick={() => setView(i)} className="relative shrink-0 w-24 h-24 rounded-lg overflow-hidden bg-slate-100">
                             <img src={s.url} alt={`Ảnh ${i + 1}`} className="w-full h-full object-cover" />
-                            <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && !(shown[s.id] || '').trim() ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? ((shown[s.id] || '').trim() ? `Lỗi ${gi[i] + 1}` : `Kèm lỗi ${gi[i] + 1}`) : i + 1}</span>
+                            <span className={`absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5 ${mode === 'loi' && i > 0 && gi[i] === gi[i - 1] ? 'bg-slate-500' : mode === 'loi' ? 'bg-[#7A1216]' : 'bg-black/60'}`}>{mode === 'loi' ? (i > 0 && gi[i] === gi[i - 1] ? `Kèm lỗi ${gi[i] + 1}` : `Lỗi ${gi[i] + 1}`) : i + 1}</span>
                         </button>
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                             <textarea ref={el => { boxes.current[s.id] = el }} value={shown[s.id] ?? ''} onChange={e => { const v = e.target.value; setTalk(null); setEdits({ ...shown, [s.id]: v }) }}
@@ -272,6 +277,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                                     <Mic className={`w-4 h-4 ${talk?.id === s.id && voice.on ? 'animate-pulse' : ''}`} />{talk?.id === s.id ? (voice.on ? 'Dừng' : 'Mic tắt — bấm lại') : 'Nói'}
                                 </button>
                                 {mode === 'mix' && <button type="button" onClick={() => setBad(b => ({ ...b, [s.id]: !b[s.id] }))} className={`min-w-[64px] px-3 rounded-lg text-[13px] font-bold border ${bad[s.id] ? 'bg-[#7A1216] border-[#7A1216] text-white' : 'border-[#7A1216]/40 text-[#7A1216] bg-white'}`}>{bad[s.id] ? '✓ Lỗi' : 'Lỗi?'}</button>}
+                                {mode === 'loi' && i > 0 && <button type="button" onClick={() => setJoin(j => ({ ...j, [s.id]: !j[s.id] }))} className={`px-2.5 rounded-lg text-[12px] font-semibold border ${join[s.id] ? 'bg-slate-900 border-slate-900 text-white' : 'border-slate-200 text-slate-600 bg-white'}`}>{join[s.id] ? '✓ Gộp lỗi trên' : 'Gộp lỗi trên'}</button>}
                                 <button type="button" onClick={() => remove(s.id)} className="px-3 rounded-lg border border-slate-200 text-[13px] text-rose-600">Bỏ</button>
                             </div>
                         </div>
@@ -331,7 +337,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 ))}
             </div>
             <div className="p-3 pb-[max(env(safe-area-inset-bottom),12px)] bg-white border-t border-slate-200">
-                {mode === 'loi' && canAssign && !allSet && visible.length > 0 && <p className={`text-[12px] mb-1.5 text-center ${need ? 'text-rose-700 font-semibold' : 'text-slate-500'}`}>Mỗi lỗi cần: mô tả và Của ai. Hạng mục, vị trí bỏ trống vẫn lưu được.</p>}
+                {mode === 'loi' && canAssign && !allSet && visible.length > 0 && <p className={`text-[12px] mb-1.5 text-center ${need ? 'text-rose-700 font-semibold' : 'text-slate-500'}`}>Chỉ cần chọn Của ai là lưu được. Mô tả, hạng mục, vị trí bỏ trống cũng được.</p>}
                 <button onClick={use} disabled={!visible.length} className={`w-full py-3.5 rounded-xl text-white font-bold disabled:opacity-40 ${allSet ? 'bg-[#7A1216]' : mode === 'loi' && canAssign ? 'bg-slate-400' : 'bg-slate-900'}`}>{mode === 'loi' && canAssign ? `Lưu ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'loi' ? `Tiếp: ${nLoi} lỗi${nKem ? ` + ${nKem} ảnh kèm` : ''}` : mode === 'mix' && visible.some(v => bad[v.id]) ? `Tiếp: ${visible.filter(v => !bad[v.id]).length} ghi nhanh + ${visible.filter(v => bad[v.id]).length} lỗi` : mode === 'mix' ? `Lưu ${visible.length} ảnh` : mode === 'note' ? `Lưu ${visible.length} ảnh` : `Tiếp: ${visible.length} ảnh`}</button>
             </div>
         </div>
@@ -372,7 +378,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
-                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12k</button>
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic · bản 11.12m</button>
                 </div>
             </div>
 

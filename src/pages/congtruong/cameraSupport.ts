@@ -3,6 +3,7 @@ export interface Shot {
     /** người dùng gạt "Lỗi" ở màn xem lại (chế độ chụp chung) */ isIssue?: boolean
     /** Gán ngay ở màn xem lại: lỗi này của đội nào, thuộc hạng mục nào. taskId rỗng + taskName có chữ = hạng mục gõ tay, chưa có trong danh sách. */
     team?: string; taskId?: string; taskName?: string
+    /** Chụp lỗi: số thứ tự lỗi của ảnh này (mỗi ảnh 1 lỗi, trừ ảnh được bấm "gộp vào lỗi trên") */ group?: number
     /** Vị trí gán ở màn xem lại: tầng + khu vực */ floor?: string; area?: string
 }
 export interface TaskOpt { id: string; name: string; subcontractor?: string | null }

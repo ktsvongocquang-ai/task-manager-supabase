@@ -95,7 +95,7 @@ interface CaptureProps {
     initialShots?: Shot[]
 }
 
-type LocalPhoto = { blob: Blob; url: string; text?: string; team?: string; taskId?: string; taskName?: string; floor?: string; area?: string }
+type LocalPhoto = { blob: Blob; url: string; text?: string; team?: string; taskId?: string; taskName?: string; floor?: string; area?: string; /** khoá lỗi do màn xem lại chia sẵn */ g?: string }
 /** Máy không mở được camera trong app (đã thử) → dùng camera của máy. */
 let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
@@ -106,7 +106,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const opts = useIssueOptions(tasks)
     const { all: allTeams } = useProjectTeams(projectId)
     const last = useMemo(() => readLast(projectId), [projectId])
-    const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area })))
+    const [photos, setPhotos] = useState<LocalPhoto[]>(() => (initialShots || []).map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area, g: x.group === undefined ? undefined : `0-${x.group}` })))
     const [busyPhoto, setBusyPhoto] = useState(false)
     const [floor, setFloor] = useState(last.floor || '')
     const [area, setArea] = useState(last.area || '')
@@ -149,7 +149,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 const at = new Date(i.createdAt || Date.now())
                 const when = `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
                 // Mã + mô tả; dòng 1: ĐỘI chịu trách nhiệm · hạng mục (mở ảnh là biết lỗi của bên nào); dòng 2: ngày giờ chụp (dd/mm/yyyy hh:mm, đặt đầu dòng để không bao giờ bị cắt) · công trình · vị trí. Không ghi hạn.
-                const text = { badge: code, title: i.title || 'Lỗi chưa mô tả', lines: [[i.team, b.taskName === GENERAL_NAME ? '' : b.taskName].filter(Boolean).join(' · '), [when, projectName, locationOf(i)].filter(Boolean).join(' · ')] }
+                const text = { badge: code, title: i.title || 'Cần sửa', lines: [[i.team, b.taskName === GENERAL_NAME ? '' : b.taskName].filter(Boolean).join(' · '), [when, projectName, locationOf(i)].filter(Boolean).join(' · ')] }
                 for (let k = 0; k < b.urls.length; k++) {
                     const raw = await fetch(b.urls[k]).then(r => r.blob())
                     const out = await stampImage(raw, text)
@@ -165,6 +165,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     // Mở là bật máy ảnh trong app (chụp + nói trên 1 màn); không được thì camera của máy
     /** Ảnh vừa từ màn xem lại về: nếu lỗi nào cũng đủ mô tả + đội + hạng mục thì lưu luôn. */
     const direct = useRef(!!initialShots?.length)
+    const camBatch = useRef(0)
     const [directing, setDirecting] = useState(false)
     const [cam, setCam] = useState(() => !initialShots?.length && !camBroken && canUseInAppCamera())
     useEffect(() => { if (!initialShots?.length && (camBroken || !canUseInAppCamera())) try { camRef.current?.click() } catch { /* bỏ qua */ } }, [])
@@ -172,7 +173,8 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
     const fromCam = (shots: Shot[]) => {
         setCam(false)
         if (!shots.length) return
-        setPhotos(p => [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area }))])
+        const batchNo = ++camBatch.current
+        setPhotos(p => [...p, ...shots.map(x => ({ blob: x.blob, url: x.url, text: x.text, team: x.team, taskId: x.taskId, taskName: x.taskName, floor: x.floor, area: x.area, g: x.group === undefined ? undefined : `${batchNo}-${x.group}` }))])
         const s0 = shots.find(x => x.team || x.taskId)
         if (s0?.team) setTeam(s0.team)
         if (s0?.taskId && !fixedTask) setTaskId(s0.taskId)
@@ -224,7 +226,11 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
     /** Ảnh chụp bằng máy ảnh trong app có lời nói riêng: mỗi ảnh có lời = 1 lỗi; ảnh không nói gì đi kèm lỗi ngay trước nó. */
     const groups = useMemo(() => {
-        const idx = groupIndex(photos.map(p => p.text || ''))
+        // Ảnh từ máy ảnh trong app đã được chia lỗi sẵn (mỗi ảnh 1 lỗi, trừ ảnh gộp); ảnh chọn từ máy thì chia theo chữ như cũ.
+        const keys: string[] = []
+        const legacy = groupIndex(photos.filter(p => !p.g).map(p => p.text || ''))
+        let li = 0
+        const idx = photos.map(p => { const k = p.g ? 'c' + p.g : 'l' + legacy[li++]; let n = keys.indexOf(k); if (n < 0) { keys.push(k); n = keys.length - 1 } return n })
         const g: { photos: LocalPhoto[]; text: string; team?: string; taskId?: string; taskName?: string; floor?: string; area?: string; placed?: boolean }[] = []
         photos.forEach((p, i) => {
             if (!g[idx[i]]) g[idx[i]] = { photos: [], text: '' }
@@ -240,7 +246,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
 
     /** Mọi lỗi đã gán đủ ở màn xem lại (đội + hạng mục) → form không hỏi lại đội / hạng mục. */
     const assigned = groups.length > 0 && groups.every(g => !!g.team)
-    const ready = assigned && groups.every(g => !!g.text)
+    const ready = assigned     // mô tả không bắt buộc: lỗi chưa mô tả vẫn lưu, sửa chữ sau trên thẻ lỗi
     useEffect(() => {
         if (!direct.current || !groups.length) return
         direct.current = false
@@ -253,7 +259,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         if (!photos.length) { setErr('Chụp ít nhất 1 ảnh lỗi.'); return }
         const titleOf = (g: { text: string }) => groups.length > 1 ? (g.text || title.trim()) : [title.trim(), g.text].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(', ')
         const missing = groups.findIndex(g => !titleOf(g))
-        if (missing >= 0) { setErr(groups.length > 1 ? `Lỗi ${missing + 1} chưa có mô tả — bấm Nói hoặc chạm chữ có sẵn (Bộp, Nứt…).` : 'Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
+        if (missing >= 0 && !fromReview) { setErr(groups.length > 1 ? `Lỗi ${missing + 1} chưa có mô tả — bấm Nói hoặc chạm chữ có sẵn (Bộp, Nứt…).` : 'Ghi mô tả lỗi: chạm 1 chữ có sẵn (Bộp, Nứt…) hoặc bấm Nói. Không có mô tả thì thợ không biết sửa gì.'); return }
         setSaving(true); setErr(''); setNote('')
         batch0.current = batch.length
         let nextBatch = [...batch]
