@@ -53,6 +53,40 @@ export async function removeTeam(projectId: string, team: Team): Promise<string 
     return null
 }
 
+/**
+ * Đổi tên đội (và nghề). Tên đội được ghi bằng chữ ở hạng mục và ở từng lỗi → đổi luôn ở các hạng mục / lỗi của công trình đang mở
+ * để danh sách lỗi, link của đội, PDF không bị tách thành 2 đội. Các công trình khác của đội này: đổi ở cột đội phụ trách hạng mục.
+ */
+export async function renameTeam(projectId: string, team: Team, nextName: string, nextTrade: string,
+    tasks: { id: string; subcontractor?: string | null; issues?: unknown }[]): Promise<string | null> {
+    const n = nextName.trim().replace(/\s+/g, ' ')
+    if (!n) return 'Chưa nhập tên đội'
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+    const list = await loadTeams()
+    if (list.some(t => t.id !== team.id && same(t.name, n))) return `Đã có đội tên "${n}" trong danh bạ — chọn tên khác.`
+    const patch: Record<string, string> = { name: n }
+    if (nextTrade.trim()) patch.trade = nextTrade.trim()
+    const { error } = await supabase.from('construction_subcontractors').update(patch).eq('id', team.id)
+    if (error) return error.message
+    if (!same(team.name, n) || team.name !== n) {
+        for (const t of tasks) {
+            const issues = Array.isArray(t.issues) ? t.issues as { team?: string | null }[] : []
+            const hit = issues.some(i => i && same(String(i.team || ''), team.name))
+            const sub = same(String(t.subcontractor || ''), team.name)
+            if (!hit && !sub) continue
+            const next: Record<string, unknown> = {}
+            if (sub) next.subcontractor = n
+            if (hit) next.issues = issues.map(i => (i && same(String(i.team || ''), team.name) ? { ...i, team: n } : i))
+            const r = await supabase.from('construction_tasks').update(next).eq('id', t.id)
+            if (r.error) { await changed(); return 'Đã đổi tên đội nhưng chưa đổi hết ở hạng mục: ' + r.error.message }
+        }
+        const others = team.project_ids.filter(p => p !== projectId)
+        if (others.length) await supabase.from('construction_tasks').update({ subcontractor: n }).in('project_id', others).eq('subcontractor', team.name)
+    }
+    await changed()
+    return null
+}
+
 /** Tên các đội đã thiết lập cho công trình (rỗng = chưa thiết lập). */
 export function useProjectTeams(projectId: string | null | undefined) {
     const [list, setList] = useState<Team[]>(all || [])

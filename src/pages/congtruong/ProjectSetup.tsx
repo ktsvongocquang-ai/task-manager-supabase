@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Loader2, Plus, Trash2, X } from 'lucide-react'
+import { Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { DEFAULT_TEAMS, fold, todayLocal } from './hangMucLogic'
-import { addTeam, removeTeam, useProjectTeams } from './projectTeams'
+import { addTeam, removeTeam, renameTeam, useProjectTeams } from './projectTeams'
 
 /**
  * THIẾT LẬP CÔNG TRÌNH (quản lý): 1) các đội thi công làm ở công trình này  2) thêm hạng mục bằng tay.
@@ -23,6 +23,17 @@ export const ProjectSetup = ({ projectId, projectName, tasks, initial = 'teams',
     // ── Đội ──
     const [name, setName] = useState(''); const [trade, setTrade] = useState(''); const [phone, setPhone] = useState('')
     const mineNames = new Set(teams.map(t => fold(t.name)))
+    // Sửa tên / nghề của 1 đội ngay trong danh sách
+    const [edit, setEdit] = useState<{ id: string; name: string; trade: string } | null>(null)
+    const saveEdit = async () => {
+        const t = teams.find(x => x.id === edit?.id)
+        if (!t || !edit) return
+        setBusy('team'); setMsg('')
+        const e = await renameTeam(projectId, t, edit.name, edit.trade, tasks as never)
+        setBusy('')
+        if (e) { setMsg(e); return }
+        setEdit(null); setMsg(`Đã đổi tên đội thành "${edit.name.trim()}".`); onChanged()
+    }
     // Gợi ý 1 chạm: đội đã gán cho hạng mục / đã ghi lỗi ở công trình này, đội trong danh bạ, rồi tới tên tổ quen thuộc
     const used = tasks.flatMap(t => [t.subcontractor, ...((Array.isArray(t.issues) ? t.issues : []) as { team?: string | null }[]).map(i => i.team)])
     const suggest = [...new Map([...used, ...all.map(t => t.name), ...DEFAULT_TEAMS].map(v => String(v || '').trim()).filter(Boolean).map(v => [fold(v), v])).values()]
@@ -74,8 +85,20 @@ export const ProjectSetup = ({ projectId, projectName, tasks, initial = 'teams',
                         {teams.length === 0
                             ? <p className="text-[13px] text-slate-600 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">Công trình chưa khai đội nào. Thêm đội ở dưới — sau đó chụp lỗi, báo cáo, hạng mục chỉ việc chạm chọn đúng đội.</p>
                             : <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
-                                {teams.map(t => <div key={t.id} className="flex items-center gap-2 pl-3 pr-1.5 py-1.5">
-                                    <div className="flex-1 min-w-0"><p className="text-[15px] font-semibold text-slate-900 truncate">{t.name}</p>{(t.trade || t.phone) && <p className="text-[12px] text-slate-500 truncate">{[t.trade, t.phone].filter(Boolean).join(' · ')}</p>}</div>
+                                {teams.map(t => edit?.id === t.id ? (
+                                    <div key={t.id} className="p-2.5 space-y-2 bg-slate-50">
+                                        <input autoFocus value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') void saveEdit() }} placeholder="Tên đội"
+                                            className="w-full px-3 min-h-[46px] rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900" />
+                                        <input value={edit.trade} onChange={e => setEdit({ ...edit, trade: e.target.value })} placeholder="Nghề (VD: Sơn nước, Ốp lát…)"
+                                            className="w-full px-3 min-h-[44px] rounded-xl border border-slate-200 bg-white text-base text-slate-900" />
+                                        <div className="flex gap-2">
+                                            <button type="button" onClick={() => void saveEdit()} disabled={busy === 'team' || !edit.name.trim()} className="flex-1 min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-bold disabled:opacity-40 flex items-center justify-center gap-2">{busy === 'team' && <Loader2 className="w-4 h-4 animate-spin" />}Lưu</button>
+                                            <button type="button" onClick={() => setEdit(null)} className="px-5 min-h-[44px] rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-600">Huỷ</button>
+                                        </div>
+                                    </div>
+                                ) : <div key={t.id} className="flex items-center gap-1 pl-3 pr-1.5 py-1.5">
+                                    <button type="button" onClick={() => setEdit({ id: t.id, name: t.name, trade: t.trade || '' })} className="flex-1 min-w-0 text-left"><p className="text-[15px] font-semibold text-slate-900 truncate">{t.name}</p>{(t.trade || t.phone) && <p className="text-[12px] text-slate-500 truncate">{[t.trade, t.phone].filter(Boolean).join(' · ')}</p>}</button>
+                                    <button type="button" aria-label={'Sửa tên ' + t.name} onClick={() => setEdit({ id: t.id, name: t.name, trade: t.trade || '' })} className="w-10 h-10 flex items-center justify-center text-slate-600"><Pencil className="w-4 h-4" /></button>
                                     <button type="button" aria-label={'Bỏ ' + t.name + ' khỏi công trình'} disabled={busy === 'team'} onClick={async () => { setBusy('team'); const e = await removeTeam(projectId, t); setBusy(''); if (e) setMsg('Không bỏ được: ' + e) }}
                                         className="w-10 h-10 flex items-center justify-center text-rose-600 disabled:opacity-40"><Trash2 className="w-4 h-4" /></button>
                                 </div>)}
@@ -125,7 +148,7 @@ export const ProjectSetup = ({ projectId, projectName, tasks, initial = 'teams',
                         </button>
                         <p className="text-[12px] text-slate-500">Hạng mục thêm ở đây hiện ngay ở tab Tiến độ và trong báo cáo. Nó không tự ghi vào Google Sheet.</p>
                     </div>}
-                    {msg && <p className={`text-[13px] ${/^Không/.test(msg) ? 'text-rose-700' : 'text-emerald-800'}`}>{msg}</p>}
+                    {msg && <p className={`text-[13px] ${/^(Không|Đã có|Chưa|Đã đổi tên đội nhưng)/.test(msg) ? 'text-rose-700' : 'text-emerald-800'}`}>{msg}</p>}
                 </div>
             </div>
         </div>
