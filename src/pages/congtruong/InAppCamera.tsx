@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Mic, X } from 'lucide-react'
-import { micLogNote, useDictation } from './useVoice'
+import { micLog, micLogNote, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
 import { PhotoViewer } from './PhotoViewer'
 import { groupIndex, type Shot, type TaskOpt } from './cameraSupport'
@@ -53,6 +53,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     useEffect(() => { strip.current?.scrollTo({ left: strip.current.scrollWidth, behavior: 'smooth' }) }, [shots.length])
     /** Chữ của từng ảnh = đoạn lời nói từ lúc chụp ảnh đó tới lúc chụp ảnh kế tiếp. */
     const textOf = (list: { start: number }[], i: number) => voice.between(list[i].start, i + 1 < list.length ? list[i + 1].start : null).trim().replace(/^[,.\s]+/, '')
+    const wake = useRef(voice.wake)
     const unavailable = useRef(onUnavailable)
     useEffect(() => { unavailable.current = onUnavailable }, [onUnavailable])
 
@@ -67,6 +68,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 stream.current = s; opened.current = true
                 if (video.current) { video.current.srcObject = s; video.current.play().catch(() => { /* bỏ qua */ }) }
                 setReady(true)
+                // Quay lại từ màn xem lại (đã có ảnh): mở mic ngay khi camera chạy xong, khỏi chờ cú chụp kế tiếp
+                if (shotsRef.current.some(x => !x.gone)) setTimeout(() => { if (!dead) wake.current() }, 400)
             })
             .catch(() => { if (!dead && !opened.current) unavailable.current() })
         return () => { dead = true; stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setReady(false) }
@@ -294,6 +297,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                     ) : <div className="rounded-2xl bg-black/50 px-3 py-2 text-[13px] text-white/85 text-center">{hint}</div>}
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
+                    <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
+                        className="mt-1 w-full text-[10px] text-white/40 underline text-center">Mic không ra chữ? Gửi nhật ký mic</button>
                 </div>
             </div>
 

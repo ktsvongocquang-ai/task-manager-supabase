@@ -47,7 +47,7 @@ export function joinResults(list: string[]): string {
 const E = {
     rec: null as Rec | null, want: false, on: false, hint: '', diag: '',
     base: '', cur: '', baseSegs: [] as string[], curSegs: [] as string[],
-    sess: 0, quick: 0, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
+    sess: 0, quick: 0, wd: 0, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
     subs: new Set<() => void>(), activeStop: null as (() => void) | null,
 }
 /** HỘP ĐEN MIC — ghi lại mọi sự kiện mic trên máy thật để chẩn đoán (giữ 400 dòng gần nhất, lưu trên máy). */
@@ -76,7 +76,7 @@ function begin(): boolean {
     const Ctor = getCtor()
     if (!Ctor) { E.hint = 'Máy này chưa nghe được giọng nói trong app. ' + IOS_KEYBOARD_HINT; emit(); return false }
     const r = new Ctor()
-    const t0 = Date.now(); let got = false; let nres = 0
+    const t0 = Date.now(); let got = false; let nres = 0; let audio = false
     E.sess++
     const id = E.sess
     log(`L${id} tạo (want=${E.want} quick=${E.quick} holders=${E.holders})`)
@@ -112,10 +112,20 @@ function begin(): boolean {
     }
     E.rec = r
     ;(r as unknown as Record<string, unknown>).onstart = () => log(`L${id} onstart`)
-    ;(r as unknown as Record<string, unknown>).onaudiostart = () => log(`L${id} audiostart`)
+    ;(r as unknown as Record<string, unknown>).onaudiostart = () => { audio = true; log(`L${id} audiostart`) }
     ;(r as unknown as Record<string, unknown>).onspeechstart = () => log(`L${id} speechstart`)
     ;(r as unknown as Record<string, unknown>).onspeechend = () => log(`L${id} speechend`)
     ;(r as unknown as Record<string, unknown>).onaudioend = () => log(`L${id} audioend`)
+    // Canh lượt "điếc": bật được nhưng 2,5 giây không thấy tiếng vào và không có chữ → bỏ lượt này, mở lượt mới (1 lần cho mỗi cú chạm).
+    setTimeout(() => {
+        if (E.rec !== r || audio || got || !E.want || E.wd >= 1) return
+        E.wd++
+        log(`L${id} ĐIẾC sau 2.5s → mở lượt mới`)
+        E.base = full(); E.cur = ''; E.baseSegs = [...E.baseSegs, ...E.curSegs]; E.curSegs = []
+        E.rec = null
+        try { r.stop() } catch { /* bỏ qua */ }
+        setTimeout(() => { if (E.want && !E.rec) begin() }, 350)
+    }, 2500)
     try { r.start(); E.on = true; E.hint = ''; log(`L${id} start() ok`); emit(); return true }
     catch (err) { log(`L${id} start() NÉM LỖI ${err instanceof Error ? err.name + ': ' + err.message : err}`); E.rec = null; E.on = false; E.diag = `lượt ${E.sess}: không bật được (${err instanceof Error ? err.name : 'lỗi'})`; emit(); return false }
 }
@@ -123,6 +133,7 @@ function begin(): boolean {
 function engineMark(): number {
     E.want = true
     if (E.idle) { clearTimeout(E.idle); E.idle = null }
+    E.wd = 0
     if (!E.rec) { E.quick = 0; begin() }
     log(`mốc: mic=${E.rec ? 'bật' : 'TẮT'} từ=${words(full()).length} đoạn=${E.baseSegs.length + E.curSegs.length}`)
     // iPhone dồn cả lời vào 1 đoạn và hay sửa lại chữ → mốc theo SỐ TỪ; máy khác mỗi câu 1 đoạn → mốc theo đoạn
@@ -147,6 +158,13 @@ function engineRest() {
         try { r.stop() } catch { /* bỏ qua */ }
     }
     E.on = false; E.quick = 0; emit()
+}
+/** Bật mic nếu đang tắt (không đánh mốc) — gọi khi camera vừa mở lại xong sau "Chụp thêm". */
+function engineWake() {
+    log(`gọi mic dậy: mic=${E.rec ? 'bật' : 'TẮT'}`)
+    E.want = true; E.wd = 0
+    if (E.idle) { clearTimeout(E.idle); E.idle = null }
+    if (!E.rec) { E.quick = 0; begin() }
 }
 function engineOff() { log('tắt mic (không ai dùng 20s)'); E.want = false; const r = E.rec; try { r?.stop() } catch { /* bỏ qua */ } if (!r) { E.on = false; emit() } }
 function hold() { E.holders++; if (E.idle) { clearTimeout(E.idle); E.idle = null } }
@@ -219,5 +237,5 @@ export function useDictation() {
     /** Chờ câu cuối được máy chốt (không tắt mic). */
     const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
     const cancel = () => { /* mic tự tắt sau 20 giây không ai dùng */ }
-    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest }
+    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest, wake: engineWake }
 }
