@@ -769,7 +769,7 @@ export const useSiteData = () => {
         void cacheSet('pd:' + projectId, { tasks: tRes.data, logs: lRes.data });
       } catch { /* mất sóng: lần sau thử lại */ } finally { busy = false; }
     };
-    const timer = setInterval(refresh, 20000);
+    const timer = setInterval(refresh, 10000);
     const onShow = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onShow);
     void refresh();

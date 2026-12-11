@@ -72,7 +72,7 @@ export const TeamBoard = () => {
         const onShow = () => { if (document.visibilityState === 'visible') load() }
         document.addEventListener('visibilitychange', onShow)
         // Tự cập nhật 20 giây/lần khi đang mở: giám sát vừa đóng / trả lại lỗi là đội thấy ngay
-        const timer = setInterval(() => { if (document.visibilityState === 'visible') load() }, 20000)
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') load() }, 10000)
         const unlisten = /^[0-9a-f]{8}/.test(token) ? listenProject(token.slice(0, 8), () => { load() }) : () => { /* link sai */ }   // giám sát vừa đóng / trả lại lỗi → thấy ngay
         return () => { dead = true; unlisten(); clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
     }, [token, tick])
