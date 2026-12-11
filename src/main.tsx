@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
+import { forceUpdate } from './services/appVersion'
 // Bản công khai (VITE_APP_MODE=public) chỉ nạp PublicApp; app nội bộ nạp App.
 const IS_PUBLIC = import.meta.env.VITE_APP_MODE === 'public'
 const Root = IS_PUBLIC ? React.lazy(() => import('./PublicApp')) : React.lazy(() => import('./App.tsx'))
@@ -30,7 +31,7 @@ const showUpdatePill = () => {
   const b = document.createElement('button');
   b.id = 'dqh-update-pill'; b.type = 'button'; b.textContent = 'Có bản mới · Chạm để cập nhật';
   b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:60;padding:10px 16px;border-radius:999px;border:0;background:#0f172a;color:#fff;font:600 13px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)';
-  b.onclick = () => { b.textContent = 'Đang cập nhật…'; updateSW(true); };
+  b.onclick = () => { b.textContent = 'Đang cập nhật…'; updateSW(true); setTimeout(() => { void forceUpdate(); }, 2500); };   // 2,5 giây chưa tự nạp thì nạp cưỡng bức
   document.body.appendChild(b);
 };
 const applyUpdateIfSafe = () => { if (!updatePending) return; if (document.visibilityState === 'hidden' || justOpened()) updateSW(true); else showUpdatePill(); };

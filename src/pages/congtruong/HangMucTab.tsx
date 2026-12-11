@@ -1,4 +1,5 @@
 import { useProjectTeams } from './projectTeams'
+import { AppVersion } from '../../components/AppVersion'
 import { saveTaskFields, startWriteSync } from './writeQueue'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
@@ -211,6 +212,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {mode !== 'progress' && <>
             {/* 2 nút = 2 việc: CHỤP LỖI (ra lỗi có đội, hạng mục, mã) và BÁO CÁO (trong đó có nút chụp ảnh thi công, ảnh lưu ngay) */}
             <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — vào Báo cáo để chụp ảnh thi công, thấy lỗi thì bấm Chụp lỗi.'}</p>
+            <AppVersion />
             {canWrite && <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => { setIssueSeed(undefined); setPresetTeam(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
                     <Camera className="w-7 h-7" />Chụp lỗi

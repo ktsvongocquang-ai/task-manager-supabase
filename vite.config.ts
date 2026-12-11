@@ -7,7 +7,22 @@ import { VitePWA } from 'vite-plugin-pwa'
 // VITE_APP_MODE=public: bản landing công khai, không cần PWA.
 const IS_PUBLIC = process.env.VITE_APP_MODE === 'public'
 
+// SỐ BẢN: mỗi lần dựng có 1 mã + nhãn giờ Việt Nam. Bản web mang sẵn mã của nó; /version.json luôn là mã mới nhất trên máy chủ
+// → app so 2 mã để biết mình có đang chạy bản cũ không (xem src/services/appVersion.ts).
+const BUILD_AT = new Date()
+const vn = new Date(BUILD_AT.getTime() + 7 * 3600 * 1000)
+const p2 = (n: number) => String(n).padStart(2, '0')
+const APP_BUILD = {
+  id: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || String(BUILD_AT.getTime()),
+  label: `${p2(vn.getUTCDate())}/${p2(vn.getUTCMonth() + 1)} ${p2(vn.getUTCHours())}:${p2(vn.getUTCMinutes())}`,
+}
+const versionFile = () => ({
+  name: 'dqh-version-file',
+  generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => void }) { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(APP_BUILD) }) },
+})
+
 export default defineConfig({
+  define: { __APP_BUILD__: JSON.stringify(APP_BUILD) },
   server: {
     proxy: {
       '/api': {
@@ -19,6 +34,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    versionFile(),
     VitePWA({
       disable: IS_PUBLIC,
       // 'prompt' + đăng ký thủ công trong main.tsx: tự quyết lúc nào an toàn để tải lại.
