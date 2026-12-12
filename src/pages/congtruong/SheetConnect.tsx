@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { authFetch } from '../../services/authFetch'
-import { Copy, ExternalLink, Loader2, Sheet as SheetIcon, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Loader2, RefreshCw, Sheet as SheetIcon, X } from 'lucide-react'
 import { isSheetUrl } from './sheetLink'
 import { supabase } from '../../services/supabase'
 
@@ -8,7 +8,7 @@ import { supabase } from '../../services/supabase'
  * KẾT NỐI GOOGLE SHEET TIẾN ĐỘ — Sheet là bản gốc (tên, ngày, % xong); app nhận về và ghi ngược số lỗi của từng hạng mục.
  * Người quản lý chép đoạn mã, dán vào Tiện ích mở rộng → Apps Script của Sheet, chạy 1 lần.
  */
-export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetUrl = '', onSaveLink }: { projectId: string; linked: number; /** link Sheet đang lưu */ sheetUrl?: string; onSaveLink?: (url: string) => Promise<void>; /** hạng mục cũ không có trong Sheet và không có lỗi */ oldIds?: string[]; onCleaned?: () => void }) => {
+export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, onSynced, sheetUrl = '', onSaveLink }: { projectId: string; linked: number; /** link Sheet đang lưu */ sheetUrl?: string; onSaveLink?: (url: string) => Promise<void>; /** hạng mục cũ không có trong Sheet và không có lỗi */ oldIds?: string[]; onCleaned?: () => void; /** gọi sau khi bấm Đồng bộ xong để tải lại hạng mục */ onSynced?: () => void }) => {
     const [sure, setSure] = useState(false)
     const clean = async () => {
         if (!sure) { setSure(true); return }
@@ -27,6 +27,22 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetU
         setBusy(true); setLinkMsg('')
         try { await onSaveLink?.(v); setLinkMsg(v ? 'Đã lưu. Nút "Mở Sheet" hiện cho cả đội.' : 'Đã gỡ link.'); setLink('') } catch (e) { setLinkMsg(e instanceof Error ? e.message : 'Không lưu được') }
         setBusy(false)
+    }
+    const [syncState, setSyncState] = useState<'' | 'run' | 'ok'>('')
+    /** Nút Đồng bộ ngay: bảo Sheet chạy đồng bộ liền (cần bật 1 lần "Ứng dụng web" trong Apps Script), rồi tải lại hạng mục. */
+    const syncNow = async () => {
+        if (syncState === 'run') return
+        setSyncState('run')
+        try {
+            const { data } = await supabase.auth.getSession()
+            const res = await authFetch('/api/v1/sheet/ping', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token || ''}` }, body: JSON.stringify({ project: projectId }) })
+            const j = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(j.error || 'Không gửi được lệnh')
+            if (!j.ok) { setSyncState(''); void load(); setMsg(j.need === 'hook' ? 'Nút này cần bật 1 lần trên Sheet: làm bước 4 bên dưới, rồi chạy lại dqhSync.' : 'Sheet chưa trả lời' + (j.detail ? ` (${j.detail})` : '') + '. Kiểm tra đã làm đủ bước 4 chưa.'); return }
+            onSynced?.(); onCleaned?.()
+            setTimeout(() => { onSynced?.(); onCleaned?.() }, j.pending ? 6000 : 1500)
+            setSyncState('ok'); setTimeout(() => setSyncState(''), 3000)
+        } catch (e) { setSyncState(''); setMsg(e instanceof Error ? e.message : 'Lỗi'); setOpen(true) }
     }
     const [script, setScript] = useState('')
     const [busy, setBusy] = useState(false)
@@ -50,6 +66,9 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetU
             <button onClick={load} className="text-[12px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-full flex items-center gap-1.5 whitespace-nowrap">
                 <SheetIcon className="w-4 h-4" />{linked ? `Theo Google Sheet · ${linked} hạng mục` : 'Kết nối Google Sheet'}
             </button>
+            {(linked > 0 || sheetUrl) && <button onClick={syncNow} disabled={syncState === 'run'} className="px-3 min-h-[40px] rounded-xl bg-white border-2 border-emerald-700 text-emerald-800 text-[13px] font-bold flex items-center gap-1.5 active:scale-[0.98] disabled:opacity-70">
+                {syncState === 'run' ? <Loader2 className="w-4 h-4 animate-spin" /> : syncState === 'ok' ? <Check className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}{syncState === 'run' ? 'Đang đồng bộ…' : syncState === 'ok' ? 'Đã đồng bộ' : 'Đồng bộ Sheet'}
+            </button>}
             {open && <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setOpen(false)}>
                 <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center"><div className="flex-1 text-base font-bold text-slate-900">Tiến độ theo Google Sheet</div><button onClick={() => setOpen(false)} aria-label="Đóng" className="w-12 h-12 -mr-1 flex items-center justify-center rounded-full bg-slate-100 text-slate-700"><X className="w-6 h-6" /></button></div>
@@ -68,7 +87,8 @@ export const SheetConnect = ({ projectId, linked, oldIds = [], onCleaned, sheetU
                         <li>Mở Sheet tiến độ của công trình này trên máy tính.</li>
                         <li><b>Tiện ích mở rộng → Apps Script</b>, xoá hết chữ có sẵn, dán đoạn mã bên dưới, bấm Lưu.</li>
                         <li>Chọn hàm <b>dqhSync</b>, bấm <b>Chạy</b>, cấp quyền khi Google hỏi.</li>
-                        <li>Tải lại Sheet: có menu <b>DQH</b> → <b>Bật tự đồng bộ 15 phút/lần</b>.</li>
+                        <li>Tải lại Sheet: menu <b>DQH</b> → <b>Bật tự đồng bộ</b> (5 phút/lần và ngay sau khi sửa Sheet).</li>
+                        <li><b>Để nút "Đồng bộ Sheet" trong app chạy:</b> Apps Script → <b>Triển khai → Tùy chọn triển khai mới → Ứng dụng web</b>, <i>Thực thi bằng: Tôi</i>, <i>Ai có quyền truy cập: Bất kỳ ai</i> → Triển khai (cấp quyền nếu hỏi). Rồi chạy lại <b>dqhSync</b> 1 lần để Sheet báo địa chỉ về app.</li>
                     </ol>
                     <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Đoạn mã chứa mã kết nối riêng của công trình này — không gửi cho người ngoài. App không tự xoá hạng mục nào; hạng mục không có trong Sheet được giữ nguyên.</p>
                     {busy ? <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>

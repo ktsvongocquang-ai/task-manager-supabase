@@ -31,7 +31,7 @@ import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, run
 import { handleChatMessage, chatAsPerson } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
-import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink } from '../lib/core/sheetSync.js';
+import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink, pingSheet } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
 import { notifyPerson, zaloBotState } from '../lib/core/notify.js';
@@ -248,7 +248,15 @@ export default async function handler(req, res) {
       const projectId = verifySheet(query.t);
       if (limited('sheet:' + projectId)) return send(res, 429, { error: 'Đồng bộ quá dày, thử lại sau 1 phút' });
       const b = await readJson(req);
-      return send(res, 200, await syncFromSheet(projectId, b?.rows, b?.url));
+      return send(res, 200, await syncFromSheet(projectId, b?.rows, b?.url, b?.hook));
+    }
+    // Nút "Đồng bộ ngay" trong app: bảo Sheet chạy đồng bộ liền (người đăng nhập bấm).
+    if (route === 'sheet/ping') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const user = await authenticateUser(req);
+      if (limited('ping:' + user.id)) return send(res, 429, { error: 'Bấm quá dày, đợi vài giây' });
+      const b = await readJson(req);
+      return send(res, 200, await pingSheet(String(b?.project || '')));
     }
     // Link mở Google Sheet tiến độ: ai đăng nhập cũng xem được, chỉ Admin/Quản lý được đổi.
     if (route === 'sheet/link') {

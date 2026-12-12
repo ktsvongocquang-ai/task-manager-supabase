@@ -641,7 +641,7 @@ export const SiteHome = () => {
                                 {canManage && <button type="button" onClick={() => setSetupOpen('task')} className="px-3 min-h-[40px] rounded-xl bg-slate-900 text-white text-[13px] font-bold flex items-center gap-1.5"><Plus size={15} />Hạng mục</button>}
                                 {canManage && <SheetConnect projectId={selectedProjectId} linked={sheetLinked} sheetUrl={sheetLink.url} onSaveLink={sheetLink.save}
                                     oldIds={sheetLinked ? tasks.filter(t => !isPlan(t) && !(Array.isArray(t.issues) && t.issues.length > 0)).map(t => t.id) : []}
-                                    onCleaned={() => loadProjectDetails(selectedProjectId)} />}
+                                    onCleaned={() => loadProjectDetails(selectedProjectId)} onSynced={() => loadProjectDetails(selectedProjectId)} />}
                             </div>}
                             <HangMucTab
                                 projectId={selectedProjectId}
