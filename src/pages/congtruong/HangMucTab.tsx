@@ -1,7 +1,7 @@
 import { useProjectTeams } from './projectTeams'
 import { saveTaskFields, startWriteSync } from './writeQueue'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { quickFields,
@@ -156,17 +156,24 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         const hm = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
         const notes = dayLogs.filter(l => l.date?.slice(0, 10) === today && (l.entry_mode === 'photo' || l.entry_mode === 'note')).map(l => {
             const { tags, text } = parseNoteText(l.notes)
-            return { key: 'n' + String((l as { id?: string }).id || l.created_at), logId: String((l as { id?: string }).id || ''), issueId: '', at: l.created_at || '', time: hm(l.created_at), issue: false, taskId: '', thumb: (l.photo_urls || [])[0] || '', n: (l.photo_urls || []).length,
+            return { key: 'n' + String((l as { id?: string }).id || l.created_at), logId: String((l as { id?: string }).id || ''), issueId: '', team: '', at: l.created_at || '', time: hm(l.created_at), issue: false, taskId: '', thumb: (l.photo_urls || [])[0] || '', n: (l.photo_urls || []).length,
                 text: text || tags.join(' · ') || 'Ảnh chưa có lời', sub: [l.work_item, text ? tags.join(' · ') : ''].filter(Boolean).join(' · ') }
         })
         const issues = issueRows.filter(r => r.issue.createdAt && todayLocal(new Date(r.issue.createdAt)) === today).map(r => {
             const ph = beforePhotos(r.issue)
-            return { key: 'i' + r.issue.id, logId: '', issueId: r.issue.id, at: r.issue.createdAt || '', time: hm(r.issue.createdAt), issue: true, taskId: r.task.id, thumb: ph[0] || '', n: ph.length,
-                text: r.issue.title || 'Lỗi chưa mô tả', sub: [defectCode(r.issue), r.team, locationOf(r.issue)].filter(Boolean).join(' · ') }
+            return { key: 'i' + r.issue.id, logId: '', issueId: r.issue.id, team: r.team || '', at: r.issue.createdAt || '', time: hm(r.issue.createdAt), issue: true, taskId: r.task.id, thumb: ph[0] || '', n: ph.length,
+                text: r.issue.title || 'Lỗi chưa mô tả', sub: [defectCode(r.issue), locationOf(r.issue)].filter(Boolean).join(' · ') }
         })
         return [...notes, ...issues].sort((a, b) => String(b.at).localeCompare(String(a.at)))
     }, [dayLogs, issueRows, today])
-    const [feedAll, setFeedAll] = useState(false)
+    /** Gom theo đội (mới nhất lên đầu); ghi nhanh/ảnh không có đội gom riêng. Bấm tên đội để thu gọn / xổ ra. */
+    const feedGroups = useMemo(() => {
+        const m = new Map<string, typeof todayFeed>()
+        for (const x of todayFeed) { const k = x.issue ? (x.team || 'Chưa rõ đội') : 'Ghi nhanh · ảnh thi công'; if (!m.has(k)) m.set(k, []); m.get(k)!.push(x) }
+        return [...m.entries()].map(([name, rows]) => ({ name, rows, loi: rows.filter(r => r.issue).length }))
+    }, [todayFeed])
+    const [feedOpen, setFeedOpen] = useState<Record<string, boolean>>({})
+    const isFeedOpen = (name: string, i: number) => feedOpen[name] ?? i === 0
     /** Vuốt trái 1 dòng "Hôm nay đã ghi" → hiện nút Xoá. Lỗi: gỡ khỏi hạng mục; ghi nhanh: xoá dòng ghi nhận của ngày. */
     const [feedBusy, setFeedBusy] = useState('')
     const deleteFeed = async (x: { key: string; issue: boolean; taskId: string; issueId: string; logId: string }) => {
@@ -233,22 +240,29 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {todayFeed.length > 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
                     <div className="px-3.5 pt-3 pb-1.5 text-[12px] font-bold tracking-wide text-slate-500 flex items-center justify-between">HÔM NAY ĐÃ GHI{canWrite && <span className="font-normal tracking-normal text-slate-400">vuốt trái để xoá</span>}</div>
-                    {(feedAll ? todayFeed : todayFeed.slice(0, 5)).map(x => (
-                        <SwipeRow key={x.key} canDelete={canWrite} busy={feedBusy === x.key} onDelete={() => deleteFeed(x)}>
-                        <button type="button" onClick={() => (x.issue ? setOpenId(x.taskId) : onOpenDiary?.())} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left bg-white active:bg-slate-50">
-                            <div className="flex-1 min-w-0">
-                                <div className="text-sm font-semibold text-slate-900 truncate">{x.text}</div>
-                                <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500">
-                                    <span className={`px-1.5 py-0.5 rounded font-bold text-[11px] ${x.issue ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{x.issue ? 'Lỗi' : 'Ghi nhanh'}</span>
-                                    <span className="tabular-nums">{x.time}</span>
-                                    {x.sub && <span className="truncate">{x.sub}</span>}
+                    {feedGroups.map((g, gi) => { const open = isFeedOpen(g.name, gi); return (
+                        <div key={g.name} className="border-t border-slate-100">
+                            <button type="button" onClick={() => setFeedOpen(o => ({ ...o, [g.name]: !open }))} className="w-full flex items-center gap-2 px-3.5 py-3 bg-slate-50 active:bg-slate-100 text-left">
+                                <ChevronDown className={`w-5 h-5 text-slate-500 transition-transform ${open ? '' : '-rotate-90'}`} />
+                                <span className="flex-1 text-[15px] font-bold text-slate-900 truncate">{g.name}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[12px] font-bold ${g.loi ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{g.loi ? `${g.loi} lỗi` : `${g.rows.length}`}</span>
+                            </button>
+                            {open && g.rows.map(x => (
+                            <SwipeRow key={x.key} canDelete={canWrite} busy={feedBusy === x.key} onDelete={() => deleteFeed(x)}>
+                            <button type="button" onClick={() => (x.issue ? setOpenId(x.taskId) : onOpenDiary?.())} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left bg-white active:bg-slate-50">
+                                <div className="flex-1 min-w-0">
+                                    <div className="text-sm font-semibold text-slate-900 truncate">{x.text}</div>
+                                    <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500">
+                                        <span className={`px-1.5 py-0.5 rounded font-bold text-[11px] ${x.issue ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{x.issue ? 'Lỗi' : 'Ghi nhanh'}</span>
+                                        <span className="tabular-nums">{x.time}</span>
+                                        {x.sub && <span className="truncate">{x.sub}</span>}
+                                    </div>
                                 </div>
-                            </div>
-                            {x.thumb ? <div className="relative shrink-0"><ThumbImg src={x.thumb} className="w-14 h-14 rounded-lg object-cover bg-slate-100" />{x.n > 1 && <span className="absolute -top-1 -right-1 px-1.5 rounded-full bg-slate-900 text-white text-[10px] font-bold">{x.n}</span>}</div> : null}
-                        </button>
-                        </SwipeRow>
-                    ))}
-                    {todayFeed.length > 5 && <button type="button" onClick={() => setFeedAll(v => !v)} className="w-full py-2.5 text-[13px] font-semibold text-slate-600 border-t border-slate-100">{feedAll ? 'Thu gọn' : `Xem cả ${todayFeed.length}`}</button>}
+                                {x.thumb ? <div className="relative shrink-0"><ThumbImg src={x.thumb} className="w-14 h-14 rounded-lg object-cover bg-slate-100" />{x.n > 1 && <span className="absolute -top-1 -right-1 px-1.5 rounded-full bg-slate-900 text-white text-[10px] font-bold">{x.n}</span>}</div> : null}
+                            </button>
+                            </SwipeRow>
+                            ))}
+                        </div>) })}
                 </div>
             )}
             {(overdue > 0 || waiting > 0) && <div className="grid grid-cols-2 gap-2">
