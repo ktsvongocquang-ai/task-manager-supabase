@@ -173,7 +173,8 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
         return [...m.entries()].map(([name, rows]) => ({ name, rows, loi: rows.filter(r => r.issue).length }))
     }, [todayFeed])
     const [feedOpen, setFeedOpen] = useState<Record<string, boolean>>({})
-    const isFeedOpen = (name: string, i: number) => feedOpen[name] ?? i === 0
+    const grouped = todayFeed.length >= 8
+    const isFeedOpen = (name: string) => feedOpen[name] ?? true
     /** Vuốt trái 1 dòng "Hôm nay đã ghi" → hiện nút Xoá. Lỗi: gỡ khỏi hạng mục; ghi nhanh: xoá dòng ghi nhận của ngày. */
     const [feedBusy, setFeedBusy] = useState('')
     const deleteFeed = async (x: { key: string; issue: boolean; taskId: string; issueId: string; logId: string }) => {
@@ -239,14 +240,14 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             </div>}
             {todayFeed.length > 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                    <div className="px-3.5 pt-3 pb-1.5 text-[12px] font-bold tracking-wide text-slate-500 flex items-center justify-between">HÔM NAY ĐÃ GHI{canWrite && <span className="font-normal tracking-normal text-slate-400">vuốt trái để xoá</span>}</div>
-                    {feedGroups.map((g, gi) => { const open = isFeedOpen(g.name, gi); return (
+                    <div className="px-3.5 pt-3 pb-1.5 text-[12px] font-bold tracking-wide text-slate-500 flex items-center justify-between">HÔM NAY ĐÃ GHI{grouped ? <button type="button" onClick={() => setFeedOpen(Object.fromEntries(feedGroups.map(g => [g.name, !feedGroups.every(x => feedOpen[x.name] === false)]).map(([k, v]) => [k, !v])))} className="font-semibold tracking-normal text-slate-600 px-2 py-1 -my-1">{feedGroups.every(g => feedOpen[g.name] === false) ? 'Mở tất cả' : 'Thu gọn tất cả'}</button> : canWrite && <span className="font-normal tracking-normal text-slate-400">vuốt trái để xoá</span>}</div>
+                    {(grouped ? feedGroups : [{ name: '', rows: todayFeed, loi: 0 }]).map(g => { const open = !grouped || isFeedOpen(g.name); return (
                         <div key={g.name} className="border-t border-slate-100">
-                            <button type="button" onClick={() => setFeedOpen(o => ({ ...o, [g.name]: !open }))} className="w-full flex items-center gap-2 px-3.5 py-3 bg-slate-50 active:bg-slate-100 text-left">
+                            {grouped && <button type="button" onClick={() => setFeedOpen(o => ({ ...o, [g.name]: !open }))} className="w-full flex items-center gap-2 px-3.5 py-3 bg-slate-50 active:bg-slate-100 text-left">
                                 <ChevronDown className={`w-5 h-5 text-slate-500 transition-transform ${open ? '' : '-rotate-90'}`} />
                                 <span className="flex-1 text-[15px] font-bold text-slate-900 truncate">{g.name}</span>
                                 <span className={`px-2 py-0.5 rounded-full text-[12px] font-bold ${g.loi ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{g.loi ? `${g.loi} lỗi` : `${g.rows.length}`}</span>
-                            </button>
+                            </button>}
                             {open && g.rows.map(x => (
                             <SwipeRow key={x.key} canDelete={canWrite} busy={feedBusy === x.key} onDelete={() => deleteFeed(x)}>
                             <button type="button" onClick={() => (x.issue ? setOpenId(x.taskId) : onOpenDiary?.())} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left bg-white active:bg-slate-50">
