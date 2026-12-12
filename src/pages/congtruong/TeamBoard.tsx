@@ -6,7 +6,7 @@ import { compressImage } from '../../utils/imageCompress'
 
 /** Trang công khai cho đội thầu: /d/<token>. Không đăng nhập. Luôn là danh sách lỗi mới nhất + số tổng hợp. */
 interface Count { mo: number; qua_han: number; cho_kiem: number; da_dong: number }
-interface Item { iid: string; tid?: string; ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
+interface Item { iid: string; tid?: string; ngay_tao?: string | null; ma: string; mo_ta: string; vi_tri: string | null; doi: string; hang_muc: string; han: string | null; qua_han: boolean; status: string; anh: string[]; anh_sua: string | null }
 interface Board { cong_trinh: string; doi: string; ngay: string; tong: Count; theo_doi: (Count & { doi: string })[]; loi: Item[] }
 
 const ddmm = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '')
@@ -34,7 +34,9 @@ export const TeamBoard = () => {
     const [data, setData] = useState<Board | null>(null)
     const [err, setErr] = useState('')
     const [team, setTeam] = useState('')
-    const [only, setOnly] = useState<'all' | 'late' | 'wait'>('all')
+    const [only, setOnly] = useState<'all' | 'todo' | 'late' | 'wait'>('all')
+    /** Lọc theo ngày ghi lỗi */
+    const [day, setDay] = useState<'all' | 'today' | 'week'>('all')
     const [zoom, setZoom] = useState<string | null>(null)
     /** Các lỗi đang gửi ảnh — mỗi lỗi gửi độc lập, lỗi này đang gửi không khoá lỗi khác */
     const [sending, setSending] = useState<Record<string, boolean>>({})
@@ -77,7 +79,12 @@ export const TeamBoard = () => {
         return () => { dead = true; unlisten(); clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
     }, [token, tick])
 
-    const shown = useMemo(() => (data?.loi || []).filter(i => (!team || i.doi === team) && (only === 'all' || (only === 'late' ? i.qua_han : i.status === 'FIXING'))), [data, team, only])
+    const shown = useMemo(() => {
+        const today = data?.ngay || '', weekAgo = today ? new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10) : ''
+        return (data?.loi || []).filter(i => (!team || i.doi === team)
+            && (only === 'all' || (only === 'late' ? i.qua_han : only === 'wait' ? i.status === 'FIXING' : i.status !== 'FIXING'))
+            && (day === 'all' || (!!i.ngay_tao && (day === 'today' ? i.ngay_tao === today : i.ngay_tao >= weekAgo))))
+    }, [data, team, only, day])
 
     if (err) return <div className="min-h-screen flex items-center justify-center p-6 text-center text-slate-600">{err}</div>
     if (!data) return <div className="min-h-screen flex items-center justify-center text-slate-500">Đang tải…</div>
@@ -113,12 +120,22 @@ export const TeamBoard = () => {
                     </div>
                 )}
 
+                {/* PHỄU LỌC: đội (chạm tên đội ở bảng trên) · tình trạng · ngày ghi lỗi */}
+                {team && <button onClick={() => setTeam('')} className="mt-3 w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold"><span className="truncate">Đang xem: {team}</span><span className="shrink-0 font-semibold text-white/80">✕ Xem tất cả đội</span></button>}
                 <div className="mt-3 flex gap-2 overflow-x-auto">
                     <button onClick={() => setOnly('all')} className={chip(only === 'all')}>Tất cả</button>
-                    <button onClick={() => setOnly('late')} className={chip(only === 'late')}>Quá hạn</button>
+                    <button onClick={() => setOnly('todo')} className={chip(only === 'todo')}>Chưa sửa</button>
                     <button onClick={() => setOnly('wait')} className={chip(only === 'wait')}>Chờ kiểm</button>
+                    <button onClick={() => setOnly('late')} className={chip(only === 'late')}>Quá hạn</button>
+                </div>
+                <div className="mt-2 flex gap-2 overflow-x-auto items-center">
+                    <span className="shrink-0 text-[12px] font-semibold text-slate-500">Ngày ghi:</span>
+                    <button onClick={() => setDay('all')} className={chip(day === 'all')}>Mọi ngày</button>
+                    <button onClick={() => setDay('today')} className={chip(day === 'today')}>Hôm nay</button>
+                    <button onClick={() => setDay('week')} className={chip(day === 'week')}>7 ngày</button>
                     <a href={`/l/${token}.pdf`} className={chip(false) + ' flex items-center ml-auto'}>Tải PDF</a>
                 </div>
+                <p className="mt-2 text-[12px] text-slate-500">Đang hiện {shown.length}/{data.loi.length} lỗi</p>
 
                 <p className="mt-3 text-[13px] text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
                     Sửa xong: bấm <b>“Đã sửa — gửi ảnh”</b> ở lỗi đó, chụp hoặc chọn ảnh chỗ đã sửa. Lỗi chuyển sang <b>chờ kiểm</b> và chỉ đóng khi giám sát DQH kiểm tại chỗ.
@@ -143,7 +160,7 @@ export const TeamBoard = () => {
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <span className={`px-2 py-0.5 rounded text-[13px] font-bold text-white ${i.status === 'FIXING' ? 'bg-amber-600' : 'bg-rose-600'}`}>{i.ma}</span>
                                         {i.qua_han && <span className="text-[12px] font-bold text-rose-700">QUÁ HẠN</span>}
-                                        {i.han && <span className="text-[12px] text-slate-600">Hạn {ddmm(i.han)}</span>}
+                                        {i.ngay_tao && <span className="text-[12px] text-slate-500">Ghi {ddmm(i.ngay_tao)}</span>}{i.han && <span className="text-[12px] text-slate-600">Hạn {ddmm(i.han)}</span>}
                                         <span className="text-[12px] text-slate-500 ml-auto">{i.status === 'FIXING' || local[i.iid] ? 'Đã báo sửa, chờ kiểm' : 'Chưa sửa'}</span>
                                     </div>
                                     <div className="mt-1.5 font-semibold text-slate-900 leading-snug">{i.mo_ta}</div>

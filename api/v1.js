@@ -58,6 +58,9 @@ function send(res, status, obj) {
   res.end(obj === undefined ? '' : JSON.stringify(obj));
 }
 
+/** Khung trang web (index.html) nhớ tạm 1 phút để chèn tiêu đề cho link lỗi của đội */
+const pageShell = { html: '', at: 0 };
+
 async function readJson(req, max = 256 * 1024) {
   if (req.body !== undefined && req.body !== null && req.body !== '') {
     if (typeof req.body === 'string') return JSON.parse(req.body);
@@ -265,6 +268,36 @@ export default async function handler(req, res) {
       return send(res, 200, { script: sheetScript(String(query.project || ''), query.sheet ? String(query.sheet) : undefined) });
     }
 
+    // Mở link /d/<mã>: trả đúng trang web của app nhưng ĐỔI TIÊU ĐỀ + MÔ TẢ thành tên công trình, tên đội, số lỗi
+    // → khung xem trước trong Zalo hiện "Lỗi cần sửa – MS trang · Đội cảnh quan" thay vì dòng giới thiệu công ty.
+    if (route === 'loi/page') {
+      const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      let html = '';
+      try {
+        const now = Date.now();
+        if (!pageShell.html || now - pageShell.at > 60000) {
+          const r = await fetch(`https://${req.headers.host}/index.html`, { headers: { 'cache-control': 'no-cache' } });
+          if (r.ok) { pageShell.html = await r.text(); pageShell.at = now; }
+        }
+        html = pageShell.html;
+      } catch { html = pageShell.html; }
+      if (!html) return send(res, 503, { error: 'Chưa tải được trang, thử lại' });
+      try {
+        const t = verifyLoi(query.t);
+        const b = await defectBoard({ idPrefix: t.idPrefix, teamH: t.team });
+        const title = `Lỗi cần sửa – ${b.cong_trinh} · ${b.doi}`;
+        const desc = `${b.tong.mo} lỗi đang mở${b.tong.qua_han ? ` · ${b.tong.qua_han} quá hạn` : ''}${b.tong.cho_kiem ? ` · ${b.tong.cho_kiem} chờ kiểm` : ''}. Bấm để xem ảnh từng lỗi và gửi ảnh đã sửa.`;
+        const img = (b.loi.find(x => x.anh_loi) || {}).anh_loi || '';     // ảnh lỗi đầu tiên làm ảnh xem trước
+        html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(title)}</title>`)
+          .replace(/<meta\s+name="description"[^>]*>/i, `<meta name="description" content="${esc(desc)}" />`)
+          .replace(/<meta\s+property="og:(title|description|url|image)"[^>]*>\s*/gi, '')
+          .replace(/<\/head>/i, `<meta property="og:title" content="${esc(title)}" /><meta property="og:description" content="${esc(desc)}" /><meta property="og:type" content="website" />${img ? `<meta property="og:image" content="${esc(img)}" />` : ''}</head>`);
+      } catch { /* link sai / lỗi đọc dữ liệu: vẫn trả trang, trang tự báo "Link không hợp lệ" */ }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(html);
+    }
     // Trang lỗi cho đội thầu (không đăng nhập): link có ký, chỉ xem đúng đội/công trình đã ký.
     if (route === 'loi/board') {
       if (method !== 'GET') return send(res, 405, { error: 'Chỉ mở bằng GET' });

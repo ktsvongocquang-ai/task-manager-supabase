@@ -73,6 +73,10 @@
             "destination": "/api/v1?__path=zalo/webhook"
         },
         {
+            "source": "/d/(.*)",
+            "destination": "/api/v1?__path=loi/page&t=$1"
+        },
+        {
             "source": "/(.*)",
             "destination": "/index.html"
         }
