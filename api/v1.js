@@ -32,6 +32,7 @@ import { handleChatMessage, chatAsPerson } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
 import { notifyNewDefects, notifySafe } from '../lib/core/siteNotify.js';
+import { runSiteChanges } from '../lib/core/siteChanges.js';
 import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink, pingSheet } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
@@ -178,6 +179,7 @@ export default async function handler(req, res) {
       if (parts[1] === 'daily-report') return send(res, 200, await runDailyReport(q));
       if (parts[1] === 'weekly-report') return send(res, 200, await runWeeklyReport(q));
       if (parts[1] === 'client-reminder') return send(res, 200, await runClientReminder(q));
+      if (parts[1] === 'site-changes') return send(res, 200, await runSiteChanges(q));
       if (parts[1] === 'ceo-brief') return send(res, 200, await runCeoBrief(q));
       return send(res, 404, { error: 'Không có job này' });
     }

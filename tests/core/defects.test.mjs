@@ -221,3 +221,19 @@ test('tin báo lỗi mới: nêu người ghi, số lỗi theo đội; ghi liên
   assert.match(a, /Tổ xây – tô \(2\), Điện \(1\)/);
   assert.match(newDefectText({ actor: 'Thắng', teams: ['Điện'], project: 'P', n: 3, link: 'x' }), /liên tục/);
 });
+
+test('quét thay đổi 30 phút: nêu hạng mục xong/đổi %, lỗi đóng, ảnh mới; lần đầu thì im lặng', async () => {
+  const { snapshotOf, diffSnap } = await import('../../lib/core/siteChanges.js');
+  const t = (id, name, progress, end, issues = []) => ({ id, name, progress, end_date: end, subcontractor: 'A', tags: [], issues });
+  const a = snapshotOf([t('1', 'Ốp lát', 40, '2026-12-20', [{ status: 'OPEN' }]), t('2', 'Sơn', 0, '2026-12-25')], [{ photo_urls: ['x'] }], '2026-12-17');
+  assert.deepEqual(diffSnap(null, a), []);
+  const b = snapshotOf([t('1', 'Ốp lát', 100, '2026-12-22', [{ status: 'RESOLVED' }]), t('2', 'Sơn', 30, '2026-12-25'), t('3', 'Điện', 0, '2026-12-30')], [{ photo_urls: ['x', 'y', 'z'] }], '2026-12-17');
+  const d = diffSnap(a, b).join('\n');
+  assert.match(d, /✔ Xong: Ốp lát/);
+  assert.match(d, /Sơn: 0% → 30%/);
+  assert.match(d, /Hạng mục mới: Điện/);
+  assert.match(d, /Đổi hạn Ốp lát: 20\/12 → 22\/12/);
+  assert.match(d, /Đã đóng 1 lỗi/);
+  assert.match(d, /2 ảnh mới/);
+  assert.deepEqual(diffSnap(b, b), []);
+});

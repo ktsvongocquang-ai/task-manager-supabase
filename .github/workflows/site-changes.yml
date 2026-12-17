@@ -1,0 +1,19 @@
+# Mỗi 30 phút gọi app quét thay đổi công trường → báo Zalo nếu có gì mới.
+# Cần 1 lần: GitHub → Settings → Secrets and variables → Actions → New repository secret: CRON_SECRET (cùng giá trị CRON_SECRET trên Vercel).
+# Chưa có secret thì job tự bỏ qua, không báo lỗi.
+name: site-changes
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Gọi quét thay đổi
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "Chưa đặt secret CRON_SECRET — bỏ qua"; exit 0; fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "https://sdqh.vercel.app/api/v1?__path=cron/site-changes"
