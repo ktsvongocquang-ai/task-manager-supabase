@@ -203,3 +203,13 @@ test('đội báo đã sửa — đường nhanh theo mã hạng mục: đúng h
   assert.equal(t.issues.find(i => i.id === 'i-1').status, 'FIXING');
   assert.equal(t.issues.find(i => i.id === 'i-2').photoAfter, 'https://x/after.jpg');   // lỗi khác trong cùng hạng mục không bị đụng
 });
+
+test('báo Zalo khi đội gửi ảnh sửa: tin riêng cho 2 lỗi đầu, từ lỗi thứ 3 gom 1 tin', async () => {
+  const { fixText } = await import('../../lib/core/siteNotify.js');
+  const one = fixText({ team: 'Tổ xây – tô', code: 'XT1212-2', title: 'Líp cạnh hốc', project: 'MS trang', n: 1, link: 'https://app' });
+  assert.match(one, /Tổ xây – tô báo đã sửa XT1212-2/);
+  assert.match(one, /MS trang/);
+  const many = fixText({ team: 'Tổ xây – tô', code: 'XT1212-4', title: 'x', project: 'MS trang', n: 3, link: 'https://app' });
+  assert.match(many, /gửi thêm ảnh sửa/);
+  assert.doesNotMatch(many, /XT1212-4/);
+});
