@@ -237,3 +237,15 @@ test('quét thay đổi 30 phút: nêu hạng mục xong/đổi %, lỗi đóng,
   assert.match(d, /2 ảnh mới/);
   assert.deepEqual(diffSnap(b, b), []);
 });
+
+test('quét 30 phút: lỗi mới theo đội + chờ kiểm; mốc cũ không có số lỗi thì không báo nhầm', async () => {
+  const { snapshotOf, diffSnap } = await import('../../lib/core/siteChanges.js');
+  const task = (issues) => ({ id: '1', name: 'Ốp lát', progress: 0, end_date: '2026-12-20', subcontractor: 'Tổ xây', tags: [], issues });
+  const a = snapshotOf([task([{ team: 'Tổ xây', status: 'OPEN' }])], [], 'd');
+  const b = snapshotOf([task([{ team: 'Tổ xây', status: 'FIXING' }, { team: 'Tổ xây', status: 'OPEN' }, { team: 'Điện', status: 'OPEN' }])], [], 'd');
+  const d = diffSnap(a, b).join('\n');
+  assert.match(d, /2 lỗi mới: Tổ xây \(1\), Điện \(1\)/);
+  assert.match(d, /1 lỗi đội đã sửa, chờ giám sát kiểm/);
+  const { all, fixing, ...old } = a;
+  assert.doesNotMatch(diffSnap(old, b).join('\n'), /lỗi mới/);
+});
