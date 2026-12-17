@@ -213,3 +213,11 @@ test('báo Zalo khi đội gửi ảnh sửa: tin riêng cho 2 lỗi đầu, t�
   assert.match(many, /gửi thêm ảnh sửa/);
   assert.doesNotMatch(many, /XT1212-4/);
 });
+
+test('tin báo lỗi mới: nêu người ghi, số lỗi theo đội; ghi liên tục thì gom', async () => {
+  const { newDefectText } = await import('../../lib/core/siteNotify.js');
+  const a = newDefectText({ actor: 'Thắng', teams: ['Tổ xây – tô', 'Tổ xây – tô', 'Điện'], project: 'MS trang', n: 1, link: 'https://app' });
+  assert.match(a, /Thắng vừa ghi 3 lỗi mới — MS trang/);
+  assert.match(a, /Tổ xây – tô \(2\), Điện \(1\)/);
+  assert.match(newDefectText({ actor: 'Thắng', teams: ['Điện'], project: 'P', n: 3, link: 'x' }), /liên tục/);
+});

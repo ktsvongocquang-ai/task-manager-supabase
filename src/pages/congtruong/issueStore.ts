@@ -19,6 +19,19 @@ async function readIssues(taskId: string): Promise<{ issues: SiteIssue[]; error?
     return { issues: (Array.isArray(data?.issues) ? data.issues : []) as SiteIssue[] }
 }
 
+/** Báo Zalo cho Admin / Quản lý thi công là vừa có lỗi mới. Chạy ngầm; mất sóng hay lỗi thì bỏ qua, không ảnh hưởng việc lưu. */
+export function noticeNewDefects(projectId: string, teams: string[]) {
+    if (!projectId || !teams.length || typeof navigator !== 'undefined' && navigator.onLine === false) return
+    void (async () => {
+        try {
+            const { data } = await supabase.auth.getSession()
+            const token = data.session?.access_token
+            if (!token) return
+            await fetch('/api/v1/loi/notice', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ project: projectId, teams }), keepalive: true })
+        } catch { /* bỏ qua */ }
+    })()
+}
+
 /** Thêm (hoặc thay) 1 lỗi vào hạng mục. Trả thông báo lỗi, hoặc null nếu xong. */
 // Hàm DB (migration 20261208_hang_muc_gon.sql) ghi nguyên khối; chưa có hàm thì dùng đọc-gộp-ghi.
 const missingFn = (msg?: string) => /function|does not exist|schema cache|PGRST202/i.test(msg || '')

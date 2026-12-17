@@ -11,7 +11,7 @@ import {
     type IssueCause, type IssueFilter, type SiteIssue,
 } from './hangMucLogic'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
-import { saveIssue } from './issueStore'
+import { noticeNewDefects, saveIssue } from './issueStore'
 import { VoiceButton } from './VoiceInput'
 import { ThumbImg } from './Thumb'
 import { InAppCamera } from './InAppCamera'
@@ -265,6 +265,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         let nextBatch = [...batch]
         let status: 'sent' | 'queued' = 'sent'
         let lastTaskId = ''
+        const savedTeams: string[] = []
         // Mã có nghĩa cho từng lỗi: nghề của đội (theo danh bạ, không có thì theo tên đội) - ngày tháng - thứ tự trong ngày ở công trình này
         const codes = allIssues(tasks).map(r => defectCode(r.issue))
         const made = new Map<string, { id: string; name: string }>()      // hạng mục gõ tay vừa tạo trong đợt này
@@ -306,6 +307,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             lastTaskId = gTask.id
             if (res.status === 'error') { setSaving(false); setBatch(nextBatch); setErr('Không lưu được: ' + res.error); return }
             if (res.status === 'queued') status = 'queued'
+            else savedTeams.push((g.team || team).trim())
             const urls = g.photos.map(p => p.url)
             nextBatch = [...nextBatch, { taskName: gTask.name, issue: { ...issue, photos: urls }, urls }]
             setBatch(nextBatch)
@@ -314,6 +316,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
         }
         setSaving(false)
         setBatch(nextBatch)
+        noticeNewDefects(projectId, savedTeams)     // Zalo cho Admin/Quản lý: có người vừa ghi lỗi
         if (!fromReview) writeLast(projectId, { floor, area, team })
         onSaved(lastTaskId || task?.id || '', status)
         // Đã chụp hàng loạt (≥2 lỗi) mà bấm Lưu → không đóng, chờ xuất PDF cả đợt. Bật "lưu ảnh về máy" thì cũng ở lại để lưu ảnh.

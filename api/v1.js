@@ -31,6 +31,7 @@ import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, run
 import { handleChatMessage, chatAsPerson } from '../lib/core/chat.js';
 import { syncAccounting } from '../lib/core/accounting.js';
 import { sendZaloText, sendTelegramText } from '../lib/core/notify.js';
+import { notifyNewDefects, notifySafe } from '../lib/core/siteNotify.js';
 import { verifySheet, syncFromSheet, sheetScript, getSheetLink, setSheetLink, pingSheet } from '../lib/core/sheetSync.js';
 import { verifyLoi } from '../lib/core/share.js';
 import { ceoBrief, runCeoBrief } from '../lib/core/ceoBrief.js';
@@ -267,6 +268,18 @@ export default async function handler(req, res) {
       if (!/^(Admin|Quản lý)/.test(prof?.role || '')) return send(res, 403, { error: 'Chỉ Admin/Quản lý được đổi link Google Sheet' });
       const b = await readJson(req);
       return send(res, 200, await setSheetLink(String(b?.project || ''), b?.url));
+    }
+    // App vừa lưu lỗi mới → báo Zalo cho Admin / Quản lý thi công (không chặn, lỗi thì bỏ qua).
+    if (route === 'loi/notice') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const user = await authenticateUser(req);
+      if (limited('notice:' + user.id)) return send(res, 429, { error: 'Quá dày' });
+      const b = await readJson(req);
+      if (!/^[0-9a-f-]{36}$/i.test(String(b?.project || ''))) return send(res, 400, { error: 'Thiếu công trình' });
+      const teams = (Array.isArray(b?.teams) ? b.teams : []).slice(0, 40).map(x => String(x || '').slice(0, 60));
+      const { data: prof } = await db().from('profiles').select('full_name').eq('id', user.id).maybeSingle();
+      await notifySafe(() => notifyNewDefects({ projectId: String(b.project), actorId: user.id, actorName: prof?.full_name || '', teams }));
+      return send(res, 200, { ok: true });
     }
     // Người quản lý đăng nhập lấy đoạn Apps Script để dán vào Sheet.
     if (route === 'sheet/script') {
