@@ -47,7 +47,7 @@ export function joinResults(list: string[]): string {
 const E = {
     rec: null as Rec | null, want: false, on: false, hint: '', diag: '',
     base: '', cur: '', baseSegs: [] as string[], curSegs: [] as string[],
-    sess: 0, quick: 0, wd: 1, holders: 0, idle: null as ReturnType<typeof setTimeout> | null,
+    sess: 0, quick: 0, wd: 1, holders: 0, audio: false, t0: 0, idle: null as ReturnType<typeof setTimeout> | null,
     subs: new Set<() => void>(), activeStop: null as (() => void) | null,
 }
 /** HỘP ĐEN MIC — ghi lại mọi sự kiện mic trên máy thật để chẩn đoán (giữ 400 dòng gần nhất, lưu trên máy). */
@@ -80,12 +80,13 @@ function begin(): boolean {
     const r = new Ctor()
     const t0 = Date.now(); let got = false; let nres = 0; let audio = false
     E.sess++
+    E.audio = false; E.t0 = Date.now()
     const id = E.sess
     log(`L${id} tạo (want=${E.want} quick=${E.quick} holders=${E.holders})`)
     r.lang = 'vi-VN'; r.continuous = true; r.interimResults = true
     r.onresult = e => {
         if (E.rec !== r) return
-        got = true; E.quick = 0; nres++
+        got = true; E.quick = 0; nres++; E.audio = true
         const last = e.results[e.results.length - 1]
         if (nres <= 3 || nres % 5 === 0 || last?.isFinal) log(`L${id} chữ #${nres} đoạn=${e.results.length} idx=${e.resultIndex} final=${Array.from({ length: e.results.length }, (_, i) => e.results[i].isFinal ? 1 : 0).join('')} "${short(last?.[0]?.transcript || '')}"`)
         const list: string[] = []
@@ -114,7 +115,7 @@ function begin(): boolean {
     }
     E.rec = r
     ;(r as unknown as Record<string, unknown>).onstart = () => log(`L${id} onstart`)
-    ;(r as unknown as Record<string, unknown>).onaudiostart = () => { audio = true; log(`L${id} audiostart`) }
+    ;(r as unknown as Record<string, unknown>).onaudiostart = () => { audio = true; if (E.rec === r) E.audio = true; log(`L${id} audiostart`) }
     ;(r as unknown as Record<string, unknown>).onspeechstart = () => log(`L${id} speechstart`)
     ;(r as unknown as Record<string, unknown>).onspeechend = () => log(`L${id} speechend`)
     ;(r as unknown as Record<string, unknown>).onaudioend = () => log(`L${id} audioend`)
@@ -166,6 +167,21 @@ function engineWake() {
     E.want = true; E.wd = 0
     if (E.idle) { clearTimeout(E.idle); E.idle = null }
     if (!E.rec) { E.quick = 0; begin() }
+}
+/** Lượt nghe đang chạy mà chưa từng nhận được âm (không audiostart, không chữ) quá 1,2 giây = "điếc" (hay gặp sau khi quay lại từ màn Xem lại). */
+function engineDeaf(): boolean { return !!E.rec && !E.audio && Date.now() - E.t0 > 1200 }
+/** Bỏ lượt nghe hiện tại, mở lượt mới (giữ nguyên chữ đã nghe). Dùng khi lượt cũ điếc. */
+function engineRefresh() {
+    log('LÀM MỚI lượt nghe (lượt cũ không nhận âm)')
+    E.want = true; E.quick = 0
+    const r = E.rec
+    if (r) {
+        E.base = full(); E.cur = ''; E.baseSegs = [...E.baseSegs, ...E.curSegs]; E.curSegs = []
+        E.rec = null
+        try { r.stop() } catch { /* bỏ qua */ }
+    }
+    E.on = false; emit()
+    setTimeout(() => { if (E.want && !E.rec) begin() }, 250)   // iPhone: mở ngay sau khi tắt hay vẫn điếc, chờ 1 nhịp
 }
 /** GIỮ ĐỂ NÓI: chụp lại dòng chữ lúc nhấn nút… */
 function engineSnap(): string[] { return words(full()) }
@@ -250,5 +266,5 @@ export function useDictation() {
     /** Chờ câu cuối được máy chốt (không tắt mic). */
     const finish = (): Promise<string> => new Promise(res => { setTimeout(() => res(full()), 700) })
     const cancel = () => { /* mic tự tắt sau 20 giây không ai dùng */ }
-    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest, wake: engineWake, snap: engineSnap, after: engineAfter }
+    return { text: v.text, on: v.on, hint: v.hint, diag: v.diag, mark, finish, cancel, between: engineBetween, rest: engineRest, wake: engineWake, deaf: engineDeaf, refresh: engineRefresh, snap: engineSnap, after: engineAfter }
 }

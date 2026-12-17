@@ -156,6 +156,10 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     /** Ngón tay đang đè nút — đổi màu nút / băng chữ NGAY lúc nhấn và lúc thả (việc chốt mấy chữ cuối chạy ngầm phía sau) */
     const [holding, setHolding] = useState(false)
+    const holdingRef = useRef(false)
+    holdingRef.current = holding
+    const healTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [revive, setRevive] = useState(false)
     const talkRef = useRef(talk)
     talkRef.current = talk
     const editsRef = useRef(edits)
@@ -173,9 +177,17 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         micLogNote(`GIỮ nói ảnh ${id.slice(-4)}`)
         const from = voice.mark()
         setTalk({ id, from, base: editsRef.current[id] || '', snap: voice.snap() })   // mark() chạy ngay trong cú chạm để iPhone cho bật mic
+        // Đang giữ mà 1,8 giây chưa ra chữ nào (hay gặp sau "Chụp thêm") → tự mở lượt nghe mới, người dùng cứ giữ tay và nói tiếp
+        if (healTimer.current) clearTimeout(healTimer.current)
+        healTimer.current = setTimeout(() => {
+            healTimer.current = null
+            const t = talkRef.current
+            if (holdingRef.current && t && t.id === id && !heard(t)) { micLogNote('giữ 1,8s chưa ra chữ → làm mới mic'); setRevive(true); voice.refresh(); setTimeout(() => setRevive(false), 2500) }
+        }, 1800)
     }
     const holdUp = () => {
         setHolding(false)
+        if (healTimer.current) { clearTimeout(healTimer.current); healTimer.current = null }
         if (!talkRef.current || holdTimer.current) return
         micLogNote('THẢ nút nói')
         holdTimer.current = setTimeout(() => { holdTimer.current = null; closeHold() }, 500)
@@ -365,7 +377,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         <div className="w-full rounded-2xl bg-black/65 backdrop-blur px-3 py-2.5">
                             <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                                 <Mic className={`w-4 h-4 ${(ptt ? holding : voice.on) ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
-                                {ptt ? (holding ? `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng` : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
+                                {ptt ? (holding ? (revive ? 'Đang mở lại mic — cứ giữ tay và nói tiếp' : `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng`) : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
                                     : voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
                             <div className="mt-1 flex items-start gap-2">
@@ -394,7 +406,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                 <div className="grid grid-cols-3 items-center">
                     {ptt && curShot ? <button type="button" aria-label="Giữ để nói" onContextMenu={e => e.preventDefault()}
                         onPointerDown={e => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* bỏ qua */ } holdDown(curShot.id) }} onPointerUp={holdUp} onPointerCancel={holdUp} onLostPointerCapture={holdUp}
-                        style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
+                        style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent' } as React.CSSProperties}
                         className={`justify-self-start h-14 px-3.5 rounded-2xl text-[13px] font-bold flex items-center gap-1.5 select-none ${holding ? 'bg-rose-600 text-white scale-105' : 'bg-white/15 text-white'}`}>
                         <Mic className={`w-5 h-5 ${holding ? 'animate-pulse' : ''}`} />{holding ? 'Đang nghe' : 'Giữ để nói'}
                     </button> : <div />}
