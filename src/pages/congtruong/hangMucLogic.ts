@@ -22,6 +22,8 @@ export interface SiteIssue {
     /** Vị trí để tổ tìm ra ngay: tầng + khu vực (VD "Lầu 2" · "WC phòng ngủ master"). */
     floor?: string | null
     area?: string | null
+    /** Tên người ghi lỗi (để tin báo Zalo nói rõ ai ghi). Lỗi cũ không có. */
+    createdBy?: string | null
     /** Tất cả ảnh lỗi (tối đa 3). photoBefore = ảnh đầu, giữ để đọc được dữ liệu cũ. */
     photos?: string[] | null
 }

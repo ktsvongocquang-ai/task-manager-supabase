@@ -299,7 +299,7 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
             const issue: SiteIssue = {
                 id: `iss-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, code,
                 title: titleOf(g), status: 'OPEN', severity, createdAt: new Date().toISOString(),
-                dueDate: due || null, team: (g.team || team).trim(), cause: cause || null,
+                dueDate: due || null, team: (g.team || team).trim(), cause: cause || null, createdBy: (authorName || '').trim() || null,
                 // vị trí gán riêng cho lỗi ở màn xem lại; lưu thẳng từ màn xem lại thì không tự lấy tầng nhớ từ lần trước
                 floor: (g.placed ? g.floor : fromReview ? '' : floor)?.trim() || null, area: (g.placed ? g.area : fromReview ? '' : area)?.trim() || null,
             }

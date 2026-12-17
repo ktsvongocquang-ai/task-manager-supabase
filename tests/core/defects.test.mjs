@@ -249,3 +249,14 @@ test('quét 30 phút: lỗi mới theo đội + chờ kiểm; mốc cũ không c
   const { all, fixing, ...old } = a;
   assert.doesNotMatch(diffSnap(old, b).join('\n'), /lỗi mới/);
 });
+
+test('quét 30 phút: nói rõ ai ghi lỗi và ai chụp ảnh', async () => {
+  const { snapshotOf, diffSnap } = await import('../../lib/core/siteChanges.js');
+  const task = issues => ({ id: '1', name: 'Ốp lát', progress: 0, end_date: '2026-12-20', subcontractor: 'Tổ xây', tags: [], issues });
+  const a = snapshotOf([task([])], [{ engineer_id: 'u1', photo_urls: ['x'] }], 'd');
+  const b = snapshotOf([task([{ team: 'Tổ xây', status: 'OPEN', createdBy: 'Ngô Hữu Thắng' }, { team: 'Điện', status: 'OPEN', createdBy: 'Nguyễn Toàn' }, { team: 'Điện', status: 'OPEN', createdBy: 'Nguyễn Toàn' }])],
+    [{ engineer_id: 'u1', photo_urls: ['x'] }, { engineer_id: 'u2', photo_urls: ['y', 'z'] }], 'd');
+  const d = diffSnap(a, b, { names: { u2: 'Toàn' } }).join('\n');
+  assert.match(d, /3 lỗi mới — Ngô Hữu Thắng 1, Nguyễn Toàn 2 ghi/);
+  assert.match(d, /2 ảnh mới từ công trường \(Toàn 2\)/);
+});
