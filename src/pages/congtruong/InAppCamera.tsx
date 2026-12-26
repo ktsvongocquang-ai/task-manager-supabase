@@ -3,6 +3,7 @@ import type React from 'react'
 import { Check, Mic, X } from 'lucide-react'
 import { micLog, micLogNote, useDictation } from './useVoice'
 import { appendSpoken } from './voiceText'
+import { prepMic, recSupported, releaseMic, startRec, transcribeBlob, type Recording } from './holdRec'
 import { PhotoViewer } from './PhotoViewer'
 import { groupIndex, type Shot, type TaskOpt } from './cameraSupport'
 
@@ -72,6 +73,8 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
     const voice = useDictation()
     /** Chụp lỗi: KHÔNG tự bật mic khi chụp (tránh ghi nhầm lời nói chuyện). Cần mô tả thì GIỮ nút mic để nói, thả ra là tắt. */
     const ptt = mode === 'loi'
+    /** Chụp lỗi: giữ nút = THU ÂM gửi máy chủ chuyển chữ (ổn định hơn nhận giọng của Safari). Máy không thu được thì dùng cách cũ. */
+    const rec = ptt && recSupported()
     const strip = useRef<HTMLDivElement>(null)
     useEffect(() => { strip.current?.scrollTo({ left: strip.current.scrollWidth, behavior: 'smooth' }) }, [shots.length])
     /** Chữ của từng ảnh = đoạn lời nói từ lúc chụp ảnh đó tới lúc chụp ảnh kế tiếp. */
@@ -105,13 +108,14 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
             .catch(() => { if (!dead && !opened.current) unavailable.current() })
         return () => { dead = true }
     }, [review, camKey])
-    useEffect(() => () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null }, [])
+    useEffect(() => () => { stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; releaseMic() }, [])
 
     const shoot = () => {
         const v = video.current
         if (!v || !v.videoWidth || visible.length >= max || finishing) return
         micLogNote(`CHỤP ảnh ${shotsRef.current.length + 1}`)
-        const start = ptt ? (voice.mark(), Date.now()) : voice.mark()   // chụp lỗi: mic bật sẵn để giữ nút là nói được ngay, nhưng không lấy chữ khi chưa giữ
+        if (rec) void prepMic()   // xin mic ngay trong cú chạm chụp (lần đầu iPhone sẽ hỏi quyền)
+        const start = ptt ? (rec ? Date.now() : (voice.mark(), Date.now())) : voice.mark()   // chụp lỗi: mic bật sẵn để giữ nút là nói được ngay, nhưng không lấy chữ khi chưa giữ
         // Đang zoom → cắt đúng phần giữa khung hình đang thấy
         const z = zoomRef.current, sw = v.videoWidth / z, sh = v.videoHeight / z
         const scale = Math.min(1, MAX_W / sw)
@@ -169,8 +173,38 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         if (t) { const text = appendSpoken(t.base, heard(t)); setEdits(e => ({ ...e, [t.id]: text })); setTalk(null) }
         // KHÔNG tắt mic ở đây: trên iPhone, tắt lượt nghe khi camera đang chạy làm camera đen hình. Mic cứ nghe nền, nhưng chữ CHỈ được lấy trong lúc giữ nút.
     }
+    const recRef = useRef<Recording | null>(null)
+    const recId = useRef<string | null>(null)
+    const [thinking, setThinking] = useState(0)
+    const [recErr, setRecErr] = useState('')
+    const recDown = (id: string) => {
+        setHolding(true); setRecErr('')
+        micLogNote(`GIỮ thu âm ảnh ${id.slice(-4)}`)
+        recId.current = id
+        recRef.current = startRec()
+        if (!recRef.current) void prepMic().then(ok => {
+            if (!ok) { setRecErr('Chưa cho phép micro — vào Cài đặt iPhone → Safari/Claude → Micro → Cho phép'); return }
+            if (holdingRef.current && !recRef.current) recRef.current = startRec()
+        })
+    }
+    const recUp = () => {
+        setHolding(false)
+        const r = recRef.current, id = recId.current
+        recRef.current = null
+        if (!r || !id) return
+        micLogNote('THẢ nút thu âm')
+        setTimeout(async () => {
+            const blob = await r.stop()
+            setThinking(n => n + 1)
+            const res = await transcribeBlob(blob, Date.now() - r.t0)
+            setThinking(n => n - 1)
+            if (res.text) { setRecErr(''); setEdits(e => ({ ...e, [id]: appendSpoken(e[id] || '', res.text!) })) }
+            else setRecErr(res.error || 'Không nghe rõ — thử lại')
+        }, 350)   // chờ 0,35s để không cụt chữ cuối
+    }
     const holdDown = (id: string | undefined) => {
         if (!id) return
+        if (rec) { recDown(id); return }
         setHolding(true)
         if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; if (talkRef.current?.id === id) return }   // nhấn lại ngay: nói tiếp vào cùng ảnh
         if (talkRef.current) closeHold()
@@ -186,6 +220,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
         }, 1800)
     }
     const holdUp = () => {
+        if (rec) { recUp(); return }
         setHolding(false)
         if (healTimer.current) { clearTimeout(healTimer.current); healTimer.current = null }
         if (!talkRef.current || holdTimer.current) return
@@ -377,7 +412,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         <div className="w-full rounded-2xl bg-black/65 backdrop-blur px-3 py-2.5">
                             <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                                 <Mic className={`w-4 h-4 ${(ptt ? holding : voice.on) ? 'text-rose-400 animate-pulse' : 'text-white/60'}`} />
-                                {ptt ? (holding ? (revive ? 'Đang mở lại mic — cứ giữ tay và nói tiếp' : `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng`) : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
+                                {ptt ? (rec ? (holding ? `Đang thu âm — nói mô tả ảnh ${visible.length}, thả tay là xong` : thinking > 0 ? 'Đang chuyển thành chữ…' : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`) : holding ? (revive ? 'Đang mở lại mic — cứ giữ tay và nói tiếp' : `Đang nghe — nói mô tả ảnh ${visible.length}, thả tay là dừng`) : `Ảnh ${visible.length}: giữ nút mic để nói mô tả (không giữ thì không ghi)`)
                                     : voice.on ? `Đang nghe — nói mô tả ảnh ${visible.length}` : finishing ? 'Đang chốt chữ…' : 'Mic đang tắt — bấm chụp ảnh kế tiếp mic sẽ bật lại'}
                             </div>
                             <div className="mt-1 flex items-start gap-2">
@@ -387,6 +422,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                             </div>
                         </div>
                     ) : <div className="rounded-2xl bg-black/50 px-3 py-2 text-[13px] text-white/85 text-center">{hint}</div>}
+                    {recErr && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{recErr}</p>}
                     {voice.hint && <p className="mt-1.5 text-[12px] text-amber-300 text-center">{voice.hint}</p>}
                     {!voice.on && voice.diag && <p className="mt-1 text-[10px] text-white/50 text-center">{voice.diag}</p>}
                     <button type="button" onClick={async () => { const text = 'Nhật ký mic Sdqh\n' + micLog().slice(-7000); try { if (navigator.share) { await navigator.share({ text }); return } } catch { /* huỷ → chép */ } try { await navigator.clipboard.writeText(text) } catch { /* bỏ qua */ } }}
@@ -415,7 +451,7 @@ export const InAppCamera = ({ title, hint, onDone, onCancel, onUnavailable, max 
                         <span className="w-16 h-16 rounded-full bg-white" />
                     </button>
                     <div className="flex justify-end">
-                        <button onClick={finish} disabled={!visible.length || finishing} className="h-14 px-4 whitespace-nowrap rounded-2xl bg-emerald-600 disabled:bg-white/15 disabled:text-white/40 text-base font-bold flex items-center gap-1.5">
+                        <button onClick={finish} disabled={!visible.length || finishing || thinking > 0} className="h-14 px-4 whitespace-nowrap rounded-2xl bg-emerald-600 disabled:bg-white/15 disabled:text-white/40 text-base font-bold flex items-center gap-1.5">
                             <Check className="w-5 h-5" />Xong{visible.length ? ` (${visible.length})` : ''}
                         </button>
                     </div>

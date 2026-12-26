@@ -25,6 +25,7 @@ import { addLog, searchLogs } from '../lib/core/logs.js';
 import { reportDaily, reportWeekly, reportOverdue } from '../lib/core/reports.js';
 import { handleMcp } from '../lib/core/mcp.js';
 import { sendTelegram } from '../lib/core/notify.js';
+import { transcribeAudio } from '../lib/core/stt.js';
 import crypto from 'node:crypto';
 import { db } from '../lib/core/db.js';
 import { runDiaryReminder, runDailyReport, runWeeklyReport, runMorningBrief, runClientReminder, markClientSent } from '../lib/core/cron.js';
@@ -282,6 +283,15 @@ export default async function handler(req, res) {
       const { data: prof } = await db().from('profiles').select('full_name').eq('id', user.id).maybeSingle();
       await notifySafe(() => notifyNewDefects({ projectId: String(b.project), actorId: user.id, actorName: prof?.full_name || '', teams }));
       return send(res, 200, { ok: true });
+    }
+    // Giữ nút mic ở màn Chụp lỗi: app gửi đoạn ghi âm (base64) → trả chữ tiếng Việt.
+    if (route === 'stt') {
+      if (method !== 'POST') return send(res, 405, { error: 'Chỉ nhận POST' });
+      const user = await authenticateUser(req);
+      if (limited('stt:' + user.id)) return send(res, 429, { error: 'Quá dày' });
+      const b = await readJson(req, 4 * 1024 * 1024);
+      const text = await transcribeAudio(b?.audio, b?.mime);
+      return send(res, 200, { text });
     }
     // Người quản lý đăng nhập lấy đoạn Apps Script để dán vào Sheet.
     if (route === 'sheet/script') {
