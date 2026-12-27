@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, CloudOff, FileText, Loader2, MapPin, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
-import { quickFields,
+import { isGeneralTask, quickFields,
     CAUSES, allIssues, asIssues, beforePhotos, canMarkDone, canResolve, computeRow, daysBetween, expenseTag, expensesForTask,
     forecastOf, isWaitingCheck, locationOf, logsForTask, money, sortRows, stageOf, todayLocal, withForecast, workersOf,
     type ExpenseLike, type HangMucRow, type IssueFilter, type IssueStatus, type LogLike, type SiteIssue, type Stage, DEFAULT_FLOORS, DEFAULT_TEAMS, defectCode, distinctValues,
@@ -13,7 +13,9 @@ import { quickFields,
 import { CaptureIssue, IssueListView } from './LoiViews'
 import { NghiemThuLoi } from './NghiemThuLoi'
 import { uploadIssuePhoto } from './loiUpload'
-import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
+import { onQueueChange, patchIssue, pendingIssues, pendingPatches, removeIssue, startIssueSync } from './issueStore'
+import { cachePlans } from './planStore'
+import { plansOf } from './nghiemThuLogic'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { DayReport, type DayLog } from './GhiNhanh'
 import { clientDue, clientSent, parseNoteText, SESSION_LABEL } from './reportText'
@@ -89,6 +91,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const engineerId = useAuthStore(s => s.profile?.id) || null
     const today = todayLocal()
     const allIss = tasks.flatMap(t => asIssues(t))
+    // Có mạng mà mở công trình là tải sẵn mặt bằng mọi tầng về máy, ra công trình không có mạng vẫn ghim được
+    const planList = Object.values(plansOf(tasks.find(isGeneralTask)?.tags)).join('\n')
+    useEffect(() => { if (planList) void cachePlans(planList.split('\n')) }, [planList])
     const chuaGhim = allIss.filter(i => !i.mark && i.status !== 'RESOLVED').length
     // Công trình đã khai đội (Thiết lập) → chỉ bày đúng các đội đó (+ đội đang có lỗi để không mất dấu). Chưa khai → như cũ.
     const { names: setTeams } = useProjectTeams(projectId)
@@ -119,7 +124,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     // Hàng chờ lỗi khi mất sóng: đếm số đang chờ, có sóng lại tự gửi rồi tải lại hạng mục
     useEffect(() => {
         let alive = true
-        const count = () => { pendingIssues(projectId).then(l => { if (alive) setPending(l.length) }) }
+        const count = () => { void Promise.all([pendingIssues(projectId), pendingPatches(projectId)]).then(([a, b]) => { if (alive) setPending(a.length + b.length) }) }
         count()
         const off = onQueueChange(count)
         const stop = startIssueSync(ids => { ids.forEach(id => onRefreshTask(id)) })

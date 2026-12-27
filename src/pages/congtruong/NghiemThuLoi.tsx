@@ -5,11 +5,11 @@ import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { uploadFile } from '../../utils/uploadUtils'
 import { DUE_DAYS, GENERAL_NAME, NO_TEAM, defectCode, GENERAL_TAG, asIssues, beforePhotos, canResolve, fold, isGeneralTask, todayLocal, type SiteIssue } from './hangMucLogic'
-import { ROWS_PER_SHEET, acceptanceCode, bornPinned, markFromDrag, markedRows, nextNo, photoSheets, plansOf, sheetPages, teamColors, unpinnedRows, withPlan, type MarkedRow, type PlanMark } from './nghiemThuLogic'
-import { noticeNewDefects, onQueueChange, patchIssue, pendingIssues, removeIssue, saveIssue, type PendingIssue } from './issueStore'
+import { ROWS_PER_SHEET, acceptanceCode, bornPinned, markFromDrag, markedRows, nextNo, photoSheets, plansOf, sheetPages, teamColors, unpinnedRows, withPatches, withPlan, type MarkedRow, type PlanMark } from './nghiemThuLogic'
+import { noticeNewDefects, onQueueChange, patchIssueSafe, pendingIssues, pendingPatches, removeIssue, saveIssue, type PendingIssue, type PendingPatch } from './issueStore'
+import { cachePlans, keepPlan, planSrc } from './planStore'
 import { pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { contentBox, openPlanFile, type PlanSource } from './planImage'
-import { uploadIssuePhoto } from './loiUpload'
 import { ThumbImg } from './Thumb'
 import { VoiceButton } from './VoiceInput'
 import { appendSpoken } from './voiceText'
@@ -43,8 +43,11 @@ const plusDays = (s: string, n: number) => { const d = new Date(s + 'T00:00:00')
 const MENU = 'w-full min-h-[48px] px-3.5 py-2 text-left text-[15px] text-slate-900 flex items-center gap-3 border-b border-slate-100 last:border-0 active:bg-slate-50 disabled:opacity-40'
 const FLOAT = 'bg-white border border-slate-300 text-slate-900 rounded-xl min-h-[44px]'
 
-export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams, floors, onRefreshTask, onClose, issueId, startUnpinned }: Props) => {
+export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks: serverTasks, teams, floors, onRefreshTask, onClose, issueId, startUnpinned }: Props) => {
     const today = todayLocal()
+    // Mất mạng: ghim / ảnh sửa / đạt vừa làm nằm trên máy, đắp lên dữ liệu máy chủ để thấy ngay
+    const [patches, setPatches] = useState<PendingPatch[]>([])
+    const tasks = useMemo(() => withPatches(serverTasks, patches), [serverTasks, patches])
     const general = tasks.find(isGeneralTask)
     const generalId = useRef<string | null>(null)
     /** Mặt bằng vừa nạp ở phiên này (hiện ngay, không chờ tải lại hạng mục) */
@@ -57,6 +60,10 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     const floorNamed = (f?: string | null) => floorList.find(x => fold(x) === fold(f))
     const [floor, setFloor] = useState(() => floorNamed(asked?.floor) || Object.keys(plansOf(general?.tags))[0] || floors[0] || 'Tầng trệt')
     const planUrl = plans[floor]
+    const [shown, setShown] = useState<{ url: string; src: string } | null>(null)
+    const src = shown && shown.url === planUrl ? shown.src : null
+    /** Số mặt bằng đã nằm sẵn trên máy (dùng được khi không có mạng) */
+    const [saved, setSaved] = useState(0)
 
     const [queue, setQueue] = useState<PendingIssue[]>([])
     /** Lỗi vừa lưu, giữ tới khi danh sách hạng mục tải lại xong để số không bị nhảy trùng. */
@@ -64,10 +71,15 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     const [gone, setGone] = useState<string[]>([])
     useEffect(() => {
         let alive = true
-        const load = () => { void pendingIssues(projectId).then(l => { if (alive) setQueue(l) }) }
+        const made = new Map<Blob, string>()   // ảnh còn nằm trên máy → link tạm để xem và in
+        const link = (b: Blob, key: Blob = b) => { let u = made.get(key); if (!u) { u = URL.createObjectURL(b); made.set(key, u) } return u }
+        const load = () => {
+            void pendingIssues(projectId).then(l => { if (alive) setQueue(l.map(q => ({ ...q, issue: { ...q.issue, photos: q.blobs.map(b => link(b)) } }))) })
+            void pendingPatches(projectId).then(l => { if (alive) setPatches(l.map(q => q.photo ? { ...q, patch: { ...q.patch, photoAfter: link(q.photo) } } : q)) })
+        }
         load()
         const off = onQueueChange(load)
-        return () => { alive = false; off() }
+        return () => { alive = false; off(); made.forEach(u => URL.revokeObjectURL(u)) }
     }, [projectId])
     const rows = useMemo(() => markedRows(tasks, [...queue, ...justSaved.filter(j => !queue.some(q => q.issue.id === j.issue.id))])
         .map(r => ({ ...r, pending: queue.some(q => q.issue.id === r.issue.id) })).filter(r => !gone.includes(r.issue.id)), [tasks, queue, justSaved, gone])
@@ -115,6 +127,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
             const blob = await src.blob(page)
             const url = await uploadFile(blob, 'project-media', `hang-muc/${projectId}/mat-bang-${Date.now()}.${blob.type.includes('webp') ? 'webp' : blob.type.includes('png') ? 'png' : 'jpg'}`)
             if (!url) throw new Error('Không tải lên được, kiểm tra mạng.')
+            await keepPlan(url, blob)
             const g = await ensureGeneral()
             if (g.error) throw new Error(g.error)
             const cur = await supabase.from('construction_tasks').select('tags').eq('id', g.id).single()
@@ -126,8 +139,16 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
         } catch (e) { setMsg('Chưa nạp được mặt bằng: ' + (e instanceof Error ? e.message : String(e))) }
         finally { setBusy('') }
     }
+    useEffect(() => {
+        if (!planUrl) return
+        let alive = true
+        planSrc(planUrl).then(s => { if (alive) setShown({ url: planUrl, src: s }) }, () => { if (alive) setMsg('Mặt bằng tầng này chưa lưu trên máy. Cần có mạng để tải lần đầu.') })
+        return () => { alive = false }
+    }, [planUrl])
+    useEffect(() => { void cachePlans(Object.values(plans)).then(setSaved) }, [plans])
     const pickPlan = async (f?: File) => {
         if (!f) return
+        if (!navigator.onLine) { setMsg('Nạp mặt bằng cần có mạng. Nạp sẵn trước khi ra công trình.'); return }
         setBusy('Đang đọc file…'); setMsg(''); setAskReplace(false)
         try {
             const src = await openPlanFile(f)
@@ -242,11 +263,11 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     const pinExisting = async (m: PlanMark) => {
         const r = place!
         setBusy('Đang ghim…')
-        const err = await patchIssue(r.task.id, r.issue.id, { mark: { ...m, no }, floor }).catch(() => 'Mất kết nối, thử lại giúp.')
-        if (err) { setMsg('Chưa ghim được: ' + err); setDraft(null); setBusy(''); return }
-        await onRefreshTask(r.task.id)
+        const res = await patchIssueSafe({ projectId, taskId: r.task.id, issueId: r.issue.id, patch: { mark: { ...m, no }, floor } })
+        if (res.status === 'error') { setMsg('Chưa ghim được: ' + res.error); setDraft(null); setBusy(''); return }
+        if (res.status === 'sent') await onRefreshTask(r.task.id)
         setDraft(null); setPlacing(null); setBusy('')
-        setMsg(`Đã ghim ${defectCode(r.issue)} thành số ${no}.`)
+        setMsg(`Đã ghim ${defectCode(r.issue)} thành số ${no}${res.status === 'queued' ? ', đã giữ trên máy, có mạng sẽ tự gửi' : ''}.`)
         if (!issueId && unpinned.length > 1) setListOpen(true)
     }
     const startPlace = (id: string) => {
@@ -254,10 +275,10 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
         if (f && plans[f]) setFloor(f)
         setPlacing(id); setSel(null); setListOpen(false); setMsg('')
     }
-    const patch = async (r: MarkedRow, p: Partial<SiteIssue>) => {
+    const patch = async (r: MarkedRow, p: Partial<SiteIssue>, photo?: Blob) => {
         setBusy('Đang lưu…')
-        const err = await patchIssue(r.taskId, r.issue.id, p)
-        if (err) setMsg(err); else await onRefreshTask(r.taskId)
+        const res = await patchIssueSafe({ projectId, taskId: r.taskId, issueId: r.issue.id, patch: p, photo })
+        if (res.status === 'error') setMsg(res.error); else if (res.status === 'queued') setMsg('Đã giữ trên máy, có mạng sẽ tự gửi.'); else await onRefreshTask(r.taskId)
         setBusy('')
     }
 
@@ -269,7 +290,8 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
         try {
             const { buildAcceptanceSheet } = await import('./nghiemThuPdf')
             const label = pdfTeam || 'Tất cả các đội'
-            const blob = await buildAcceptanceSheet({ projectName, label, today, author: authorName, rows: pdfRows, allRows: rows, plans })
+            const local = Object.fromEntries(await Promise.all(Object.entries(plans).map(async ([f, u]) => [f, await planSrc(u).catch(() => u)] as const)))
+            const blob = await buildAcceptanceSheet({ projectName, label, today, author: authorName, rows: pdfRows, allRows: rows, plans: local })
             const r = await shareOrDownloadPdf(blob, 'Ghim ' + pdfFileName(projectName, label, today))
             if (r !== 'cancelled') setPdfOpen(false)
             if (r === 'downloaded') setMsg('Đã tải tờ A3 về máy.')
@@ -310,6 +332,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                     <button disabled={!rows.length} onClick={() => { setMenu(false); setMsg(''); setPdfOpen(true) }} className={MENU}><FileDown className="w-5 h-5 shrink-0" />Xuất A3</button>
                     {planUrl && <button onClick={() => { setMenu(false); if (img) fit(img.box) }} className={MENU}><Maximize className="w-5 h-5 shrink-0" />Xem cả bản vẽ</button>}
                     {planUrl && <button onClick={() => { if (onFloor.length && !askReplace) setAskReplace(true); else { setMenu(false); fileRef.current?.click() } }} className={MENU}><Upload className="w-5 h-5 shrink-0" />{askReplace ? 'Khác khổ thì ghim sẽ lệch. Bấm lần nữa để đổi' : 'Đổi mặt bằng'}</button>}
+                    {Object.keys(plans).length > 0 && <p className="px-3.5 py-2.5 text-[13px] text-slate-600 bg-slate-50">{saved >= Object.keys(plans).length ? `Đã lưu ${saved} mặt bằng trên máy, dùng được khi mất mạng` : `Mới lưu ${saved}/${Object.keys(plans).length} mặt bằng trên máy`}</p>}
                 </div>}
             </div>}
             <div className="flex-1 min-h-0 flex flex-col md:landscape:flex-row">
@@ -330,13 +353,13 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                 <div ref={box} data-testid="plan" className="flex-1 min-h-0 min-w-0 relative overflow-hidden select-none" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
                     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={e => zoomAt(local(e), e.deltaY < 0 ? 1.15 : 1 / 1.15)}>
                     <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.s})`, width: img?.w, height: img?.h, visibility: img ? 'visible' : 'hidden' }}>
-                        <img key={planUrl} src={planUrl} alt={`Mặt bằng ${floor}`} draggable={false} className="max-w-none block bg-white"
+                        {src && <img key={planUrl} src={src} alt={`Mặt bằng ${floor}`} draggable={false} className="max-w-none block bg-white"
                             crossOrigin="anonymous" onLoad={e => {
                                 const el = e.currentTarget, w = el.naturalWidth, h = el.naturalHeight
                                 let c = { x: 0, y: 0, w, h }
                                 try { c = contentBox(el, onFloor.map(r => r.issue.mark)) } catch { /* không đọc được điểm ảnh thì dùng cả tấm */ }
                                 setSize({ url: planUrl, w, h, box: c }); fit(c)
-                            }} onError={() => setMsg('Không tải được mặt bằng, kiểm tra mạng.')} />
+                            }} onError={() => setMsg('Không tải được mặt bằng, kiểm tra mạng.')} />}
                         {img && <svg className="absolute inset-0 pointer-events-none" width={img.w} height={img.h}>
                             {onFloor.map(r => <ellipse key={r.issue.id} cx={r.issue.mark.x * img.w} cy={r.issue.mark.y * img.h} rx={r.issue.mark.rx * img.w} ry={r.issue.mark.ry * img.h}
                                 fill={colorOf(r)} fillOpacity={r.issue.id === sel ? 0.25 : 0.08} stroke={colorOf(r)} strokeWidth={(r.issue.id === sel ? 4 : 2.5) / view.s} />)}
@@ -390,11 +413,11 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                     {!selected.pending && <div className="flex flex-wrap gap-2">
                         {selected.issue.status !== 'RESOLVED' && <>
                             <label className="flex-1 md:landscape:basis-full min-h-[48px] rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 cursor-pointer"><Camera className="w-4 h-4" />Ảnh đã sửa
-                                <input type="file" accept="image/*" capture="environment" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const r = selected; setBusy('Đang tải ảnh…'); const url = await uploadIssuePhoto(projectId, f, 'sua').catch(() => null); if (url) await patch(r, { photoAfter: url, status: 'FIXING' }); else { setBusy(''); setMsg('Tải ảnh không được, kiểm tra mạng.') } }} /></label>
+                                <input type="file" accept="image/*" capture="environment" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const r = selected; try { await patch(r, { status: 'FIXING' }, await compressImageToBlob(f, 1600, 0.82)) } catch { setMsg('Không đọc được ảnh, chụp lại giúp.') } }} /></label>
                             <button disabled={!canResolve(selected.issue) || !!busy} onClick={() => patch(selected, { status: 'RESOLVED' })} className="flex-1 min-h-[48px] rounded-xl bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"><CheckCircle2 className="w-4 h-4" />Đạt</button>
                         </>}
                         {!bornPinned(selected.issue) ? <button disabled={!!busy} onClick={async () => { const r = selected; setSel(null); await patch(r, { mark: null }) }} className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold flex items-center gap-1.5"><MapPinOff className="w-4 h-4" />Gỡ ghim</button>
-                        : <DeleteButton key={selected.issue.id} disabled={!!busy} onDelete={async () => { const r = selected; setBusy('Đang xoá…'); const err = await removeIssue(r.taskId, r.issue.id); setBusy(''); if (err) { setMsg(err); return } setGone(g => [...g, r.issue.id]); setSel(null); void onRefreshTask(r.taskId) }} />}
+                        : <DeleteButton key={selected.issue.id} disabled={!!busy} onDelete={async () => { if (!navigator.onLine) { setMsg('Xoá lỗi cần có mạng.'); return } const r = selected; setBusy('Đang xoá…'); const err = await removeIssue(r.taskId, r.issue.id); setBusy(''); if (err) { setMsg(err); return } setGone(g => [...g, r.issue.id]); setSel(null); void onRefreshTask(r.taskId) }} />}
                     </div>}
                     {!selected.pending && selected.issue.status !== 'RESOLVED' && !canResolve(selected.issue) && <p className="text-[13px] text-slate-600">Cần ảnh đã sửa mới bấm Đạt được.</p>}
                 </div>

@@ -124,7 +124,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     // Fetch dynamic permissions after profile is loaded
                     await get().fetchPermissions()
                 } else {
-                    set({ user: null, profile: null, loading: false, systemPermissions: null })
+                    // Mất mạng mà token vừa hết hạn: Supabase trả "không có phiên" nhưng phiên vẫn còn trong máy (chỉ bị xoá khi
+                    // đăng xuất hoặc máy chủ từ chối) → ở lại trong app, có mạng sẽ tự gia hạn.
+                    const w = warmStart()
+                    if (w.user) set({ ...w, loading: false })
+                    else set({ user: null, profile: null, loading: false, systemPermissions: null })
                 }
             };
             
@@ -132,6 +136,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         } catch (error) {
             console.error('Error fetching session:', error)
             // Mất mạng / mạng yếu ở công trường: phiên vẫn còn trong máy -> dùng hồ sơ đã lưu, KHÔNG đá ra trang đăng nhập.
+            const w = warmStart()
+            if (w.user) { set({ ...w, loading: false }); return }
             try {
                 const cached = JSON.parse(localStorage.getItem(PROFILE_CACHE) || 'null')
                 const local = await Promise.race([

@@ -53,3 +53,8 @@ test('tờ hình: 8 hình/tờ, có ảnh sửa thì kèm Trước / Đã sửa,
   assert.deepEqual(s.map(x => x.length), [8, 1]);
   assert.deepEqual(s[0].slice(0, 3).map(c => [c.row.no, c.tag]), [[2, 'Trước'], [2, 'Đã sửa'], [3, '']]);
 });
+test('thay đổi chờ gửi đắp đúng lỗi, không đụng dữ liệu gốc', () => {
+  const tasks = [{ id: 't', name: 'x', issues: [iss(1, { mark: null }), iss(2)] }, { id: 'k', name: 'y', issues: [iss(1, { mark: null })] }];
+  const out = L.withPatches(tasks, [{ id: 'i1', taskId: 't', patch: { mark: { ...mark, no: 3 } } }]);
+  assert.equal(out[0].issues[0].mark.no, 3); assert.equal(tasks[0].issues[0].mark, null); assert.equal(out[1], tasks[1]);
+});

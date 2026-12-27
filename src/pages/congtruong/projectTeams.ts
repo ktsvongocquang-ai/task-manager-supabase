@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../services/supabase'
+import { cacheGet, cacheSet } from './siteCache'
 
 /**
  * ĐỘI THI CÔNG CỦA TỪNG CÔNG TRÌNH — lấy từ danh bạ tổ đội (construction_subcontractors), cột project_ids ghi đội đó làm ở công trình nào.
@@ -16,7 +17,10 @@ export async function loadTeams(force = false): Promise<Team[]> {
     if (!loading || force) {
         loading = (async () => {
             const { data } = await supabase.from('construction_subcontractors').select('id, name, trade, phone, project_ids').order('name')
-            all = ((data || []) as Team[]).map(t => ({ ...t, name: String(t.name || '').trim(), project_ids: Array.isArray(t.project_ids) ? t.project_ids : [] })).filter(t => t.name)
+            // Mất mạng: dùng danh bạ lần trước trên máy, không nhớ là "trống" để có mạng lại còn tải.
+            if (!data) { loading = null; return all || (await cacheGet<Team[]>('teams')) || [] }
+            all = (data as Team[]).map(t => ({ ...t, name: String(t.name || '').trim(), project_ids: Array.isArray(t.project_ids) ? t.project_ids : [] })).filter(t => t.name)
+            void cacheSet('teams', all)
             return all
         })()
     }

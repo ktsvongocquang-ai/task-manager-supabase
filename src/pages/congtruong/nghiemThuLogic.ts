@@ -101,3 +101,11 @@ export function photoSheets(rows: MarkedRow[], plans: Record<string, string>): P
     ])
     return Array.from({ length: Math.ceil(cells.length / PHOTOS_PER_SHEET) }, (_, i) => cells.slice(i * PHOTOS_PER_SHEET, (i + 1) * PHOTOS_PER_SHEET))
 }
+
+/** Đắp các thay đổi còn chờ gửi (làm lúc mất mạng) lên danh sách hạng mục để màn hình thấy ngay. */
+export function withPatches<T extends { id: string; issues: unknown }>(tasks: T[], patches: { id: string; taskId: string; patch: Partial<SiteIssue> }[]): T[] {
+    if (!patches.length) return tasks
+    const by = new Map(patches.map(p => [p.id, p]))
+    return tasks.map(t => Array.isArray(t.issues) && t.issues.some(i => i && by.get(i.id)?.taskId === t.id)
+        ? { ...t, issues: t.issues.map(i => i && by.get(i.id)?.taskId === t.id ? { ...i, ...by.get(i.id)!.patch } : i) } : t)
+}

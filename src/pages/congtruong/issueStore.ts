@@ -74,7 +74,13 @@ export async function removeIssue(taskId: string, issueId: string): Promise<stri
 
 export interface PendingIssue { id: string; projectId: string; taskId: string; taskName: string; issue: SiteIssue; blobs: Blob[]; at: number; attempts: number; error?: string }
 
-const db = () => openDB('dqh-loi-thi-cong', 1, { upgrade(d) { d.createObjectStore('pending', { keyPath: 'id' }) } })
+/** Thay đổi trên lỗi đã có (ghim vị trí, ảnh đã sửa, đạt…) làm lúc mất mạng. id = id của lỗi, nhiều lần sửa gộp làm 1. */
+export interface PendingPatch { id: string; projectId: string; taskId: string; patch: Patch; photo?: Blob; at: number; error?: string }
+
+const db = () => openDB('dqh-loi-thi-cong', 2, { upgrade(d, from) {
+    if (from < 1) d.createObjectStore('pending', { keyPath: 'id' })
+    if (from < 2) d.createObjectStore('patches', { keyPath: 'id' })
+} })
 const EVT = 'dqh-issue-queue'
 const emit = () => { try { window.dispatchEvent(new Event(EVT)) } catch { /* bỏ qua */ } }
 
@@ -126,6 +132,36 @@ export async function saveIssue(p: { projectId: string; taskId: string; taskName
     }
 }
 
+export async function pendingPatches(projectId?: string): Promise<PendingPatch[]> {
+    try { return ((await (await db()).getAll('patches')) as PendingPatch[]).filter(p => !projectId || p.projectId === projectId) } catch { return [] }
+}
+
+const offlineErr = (m: string) => isNetworkError(m) || /network/i.test(m)
+
+async function sendPatch(p: PendingPatch): Promise<string | null> {
+    try {
+        const patch = { ...p.patch }
+        if (p.photo) patch.photoAfter = (await uploadAll(p.projectId, [p.photo]))[0]
+        return await patchIssue(p.taskId, p.id, patch)
+    } catch (e) { return e instanceof Error ? e.message : String(e) }
+}
+
+/**
+ * Sửa 1 lỗi, mất mạng vẫn được: có mạng thì gửi ngay, không thì cất trên máy và tự gửi sau.
+ * Mạng "có mà như không" (wifi không ra internet): quá 8 giây thì cất lại. Gửi trùng không sao vì chỉ ghi đè đúng các ô đó.
+ */
+export async function patchIssueSafe(p: { projectId: string; taskId: string; issueId: string; patch: Patch; photo?: Blob }): Promise<SaveResult> {
+    const old = (await pendingPatches()).find(x => x.id === p.issueId)
+    const next: PendingPatch = { id: p.issueId, projectId: p.projectId, taskId: p.taskId, patch: { ...old?.patch, ...p.patch }, photo: p.photo || old?.photo, at: Date.now() }
+    if (navigator.onLine) {
+        const err = await Promise.race([sendPatch(next), new Promise<string>(r => setTimeout(() => r('timeout'), 8000))])
+        if (!err) { if (old) { await (await db()).delete('patches', next.id); emit() } return { status: 'sent' } }
+        if (!offlineErr(err)) return { status: 'error', error: err }
+    }
+    try { await (await db()).put('patches', next); emit(); return { status: 'queued' } }
+    catch (e) { return { status: 'error', error: 'Mất mạng và máy không lưu tạm được: ' + (e instanceof Error ? e.message : String(e)) } }
+}
+
 export async function discardPending(id: string) { try { await (await db()).delete('pending', id); emit() } catch { /* bỏ qua */ } }
 
 let flushing = false
@@ -141,7 +177,16 @@ export async function flushIssues(): Promise<string[]> {
             const d = await db()
             if (!err) { await d.delete('pending', p.id); done.push(p.taskId); continue }
             await d.put('pending', { ...p, attempts: p.attempts + 1, error: err })
-            if (isNetworkError(err) || /network/i.test(err)) break // vẫn chưa có sóng: để lần sau
+            if (offlineErr(err)) return done // vẫn chưa có sóng: để lần sau
+        }
+        for (const p of await pendingPatches()) {
+            const err = await sendPatch(p)
+            const d = await db()
+            const now = (await d.get('patches', p.id)) as PendingPatch | undefined
+            // Lỗi đã bị người khác xoá thì bỏ thay đổi; vừa sửa thêm trong lúc gửi thì giữ lại gửi tiếp
+            if (!err || /không còn trên hạng mục/.test(err)) { if (now?.at === p.at) await d.delete('patches', p.id); done.push(p.taskId); continue }
+            if (now?.at === p.at) await d.put('patches', { ...p, error: err })
+            if (offlineErr(err)) break
         }
     } finally { flushing = false; emit() }
     return done
