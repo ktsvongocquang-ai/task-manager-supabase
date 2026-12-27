@@ -1,4 +1,5 @@
 import { defectCode, fold } from './hangMucLogic'
+import { contentBox } from './planImage'
 import { ROWS_PER_SHEET, photoSheets, sheetPages, teamColors, type MarkedRow, type PlanMark } from './nghiemThuLogic'
 
 /**
@@ -17,24 +18,6 @@ const loadImg = (url: string) => new Promise<HTMLImageElement | null>(res => {
     im.onload = () => res(im); im.onerror = () => res(null)
     im.src = url
 })
-/** Phần có nét vẽ của mặt bằng (bỏ viền trắng quanh bản vẽ) — luôn gồm đủ mọi vùng khoanh của tờ. Đơn vị: px ảnh. */
-function contentBox(im: HTMLImageElement, marks: PlanMark[]) {
-    const nw = im.naturalWidth, nh = im.naturalHeight, k = Math.min(1, 700 / Math.max(nw, nh))
-    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(nw * k)); c.height = Math.max(1, Math.round(nh * k))
-    const q = c.getContext('2d', { willReadFrequently: true })!
-    q.fillStyle = '#fff'; q.fillRect(0, 0, c.width, c.height); q.drawImage(im, 0, 0, c.width, c.height)
-    const d = q.getImageData(0, 0, c.width, c.height).data
-    let x0 = 1, y0 = 1, x1 = 0, y1 = 0
-    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
-        const i = (y * c.width + x) * 4
-        if (d[i] + d[i + 1] + d[i + 2] < 705) { x0 = Math.min(x0, x / c.width); x1 = Math.max(x1, (x + 1) / c.width); y0 = Math.min(y0, y / c.height); y1 = Math.max(y1, (y + 1) / c.height) }
-    }
-    if (x1 <= x0 || y1 <= y0) { x0 = 0; y0 = 0; x1 = 1; y1 = 1 }
-    for (const m of marks) { x0 = Math.min(x0, m.x - m.rx); x1 = Math.max(x1, m.x + m.rx); y0 = Math.min(y0, m.y - m.ry); y1 = Math.max(y1, m.y + m.ry) }
-    const pad = 0.012
-    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(1, x1 + pad); y1 = Math.min(1, y1 + pad)
-    return { x: x0 * nw, y: y0 * nh, w: (x1 - x0) * nw, h: (y1 - y0) * nh }
-}
 const ddmm = (s?: string | null) => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '—'
 
 export interface AcceptanceSheetInput { projectName: string; label: string; today: string; author?: string; rows: MarkedRow[]; allRows: MarkedRow[]; plans: Record<string, string> }

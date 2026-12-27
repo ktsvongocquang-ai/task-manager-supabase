@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, CheckCircle2, FileDown, List, Loader2, MapPin, MapPinOff, Trash2, Upload, X } from 'lucide-react'
+import { Camera, CheckCircle2, ChevronDown, FileDown, List, Loader2, MapPin, Maximize, MapPinOff, Trash2, Upload, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
@@ -8,7 +8,7 @@ import { DUE_DAYS, GENERAL_NAME, NO_TEAM, defectCode, GENERAL_TAG, asIssues, bef
 import { ROWS_PER_SHEET, acceptanceCode, bornPinned, markFromDrag, markedRows, nextNo, photoSheets, plansOf, sheetPages, teamColors, unpinnedRows, withPlan, type MarkedRow, type PlanMark } from './nghiemThuLogic'
 import { noticeNewDefects, onQueueChange, patchIssue, pendingIssues, removeIssue, saveIssue, type PendingIssue } from './issueStore'
 import { pdfFileName, shareOrDownloadPdf } from './defectPdf'
-import { openPlanFile, type PlanSource } from './planImage'
+import { contentBox, openPlanFile, type PlanSource } from './planImage'
 import { uploadIssuePhoto } from './loiUpload'
 import { ThumbImg } from './Thumb'
 import { VoiceButton } from './VoiceInput'
@@ -19,7 +19,7 @@ import { appendSpoken } from './voiceText'
  * Mở mặt bằng tầng → khoanh chỗ lỗi → số tự nhảy → ghi lỗi, chọn đội → xuất tờ A3 giao đội.
  * 1 ngón khoanh, 2 ngón phóng to / kéo bản vẽ — không cần nút đổi chế độ.
  * iPad: có Apple Pencil thì bút luôn khoanh, ngón tay luôn kéo (tì tay lên màn không ra vòng khoanh nhầm).
- * Màn ngang từ cỡ iPad mini: bản vẽ bên trái, cột phải là danh sách / phần ghi lỗi.
+ * Bản vẽ chiếm trọn màn; nút chỉ nổi ở góc, lựa chọn nằm trong ô xổ xuống. Màn ngang từ cỡ iPad mini có thêm cột hẹp bên phải: danh sách / phần ghi lỗi.
  */
 interface Props {
     projectId: string; projectName: string; authorName?: string
@@ -37,10 +37,11 @@ const SURFACES = ['Sàn', 'Tường', 'Trần', 'Cửa', 'Tủ', 'Thiết bị']
 const TAP = 24 // bán kính vòng tròn mặc định, px màn hình
 
 /** Khung dưới (dọc) ↔ cột phải (ngang, từ iPad mini trở lên) */
-const SIDE = 'md:landscape:w-[384px] md:landscape:shrink-0 md:landscape:h-full md:landscape:max-h-none md:landscape:border-t-0 md:landscape:border-l'
+const SIDE = 'md:landscape:w-[248px] md:landscape:shrink-0 md:landscape:h-full md:landscape:max-h-none md:landscape:border-t-0 md:landscape:border-l'
 
 const plusDays = (s: string, n: number) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return todayLocal(d) }
-const chip = (on: boolean) => `shrink-0 px-3.5 min-h-[44px] rounded-full text-sm border ${on ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-300 text-slate-700'}`
+const MENU = 'w-full min-h-[48px] px-3.5 py-2 text-left text-[15px] text-slate-900 flex items-center gap-3 border-b border-slate-100 last:border-0 active:bg-slate-50 disabled:opacity-40'
+const FLOAT = 'bg-white border border-slate-300 text-slate-900 rounded-xl min-h-[44px]'
 
 export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams, floors, onRefreshTask, onClose, issueId, startUnpinned }: Props) => {
     const today = todayLocal()
@@ -76,6 +77,8 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
 
     const [msg, setMsg] = useState('')
     const [busy, setBusy] = useState('')
+    useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 6000); return () => clearTimeout(t) }, [msg])
+    const [menu, setMenu] = useState(false)
     const [draft, setDraft] = useState<PlanMark | null>(null)
     const [editing, setEditing] = useState(false)
     const [sel, setSel] = useState<string | null>(() => asked?.mark ? asked.id : null)
@@ -138,7 +141,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     // ── Khung bản vẽ: phóng to, kéo, khoanh ──
     const box = useRef<HTMLDivElement>(null)
     // Gắn khổ ảnh với đúng bản vẽ: ảnh có sẵn trong máy hiện ra tức thì, xoá khổ bằng effect sẽ xoá nhầm khổ vừa đọc.
-    const [size, setSize] = useState<{ url: string; w: number; h: number } | null>(null)
+    const [size, setSize] = useState<{ url: string; w: number; h: number; box: { x: number; y: number; w: number; h: number } } | null>(null)
     const img = size && size.url === planUrl ? size : null
     const [view, setView] = useState({ s: 1, x: 0, y: 0 })
     const viewRef = useRef(view); viewRef.current = view
@@ -147,14 +150,16 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     const pinched = useRef(false)
     const [pencil, setPencil] = useState(false)
     const penDown = useRef(false)
-    const fit = useCallback((size: { w: number; h: number }) => {
+    /** Vừa khung theo phần có nét vẽ (bỏ viền trắng quanh bản vẽ) để mặt bằng to nhất có thể; chừa hàng nút nổi phía trên. */
+    const fit = useCallback((c: { x: number; y: number; w: number; h: number }) => {
         const b = box.current; if (!b) return
-        const s = Math.min(b.clientWidth / size.w, b.clientHeight / size.h) * 0.96
-        setView({ s, x: (b.clientWidth - size.w * s) / 2, y: (b.clientHeight - size.h * s) / 2 })
+        const top = 60, s = Math.min(b.clientWidth / c.w, (b.clientHeight - top) / c.h) * 0.98
+        const y = Math.max(top, (b.clientHeight - c.h * s) / 2)
+        setView({ s, x: (b.clientWidth - c.w * s) / 2 - c.x * s, y: y - c.y * s })
     }, [])
     const firstPlan = useRef(true)
     useEffect(() => { if (firstPlan.current) { firstPlan.current = false; return } setDraft(null); setSel(null); setAskReplace(false) }, [planUrl])
-    useEffect(() => { if (!img) return; const f = () => fit(img); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [img, fit])
+    useEffect(() => { if (!img) return; const f = () => fit(img.box); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [img, fit])
     const local = (e: { clientX: number; clientY: number }): Pt => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
     const toImg = (p: Pt): Pt => ({ x: (p.x - viewRef.current.x) / viewRef.current.s, y: (p.y - viewRef.current.y) / viewRef.current.s })
     const zoomAt = (c: Pt, k: number, dx = 0, dy = 0) => setView(v => {
@@ -292,33 +297,30 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                 </span>
                 <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900 line-clamp-2">{r.issue.title || 'Chưa mô tả'}</span><span className="block text-[13px] text-slate-600 truncate">{r.team}{r.issue.status === 'RESOLVED' ? ' · đã đạt' : r.issue.photoAfter ? ' · chờ kiểm' : ''}</span></span>
             </button>) })}
-        {planUrl && <button disabled={!!busy} onClick={() => { if (onFloor.length && !askReplace) setAskReplace(true); else fileRef.current?.click() }} className="w-full px-3 min-h-[48px] text-left text-sm text-slate-600 flex items-center gap-2"><Upload className="w-4 h-4 shrink-0" />{askReplace ? 'Khác khổ thì ghim sẽ lệch. Bấm lần nữa để đổi' : `Đổi mặt bằng ${floor}`}</button>}
     </>
 
     return (
         <div className="fixed inset-0 z-[70] bg-slate-100 flex flex-col" role="dialog" aria-label="Ghim lỗi">
-            <div className="bg-white border-b border-slate-200 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 space-y-2">
-                <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0"><div className="font-bold text-slate-900 truncate">Ghim lỗi</div><div className="text-[12px] text-slate-500 truncate">{projectName}</div></div>
-                    <button onClick={() => { setMsg(''); setPdfOpen(true) }} disabled={!rows.length || !!busy} className="px-3 min-h-[44px] rounded-xl bg-[#7A1216] text-white text-sm font-bold flex items-center gap-1.5 disabled:opacity-40"><FileDown className="w-4 h-4" />Xuất A3</button>
-                    <button onClick={close} aria-label="Đóng" className="w-11 h-11 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center"><X className="w-6 h-6" /></button>
-                </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                    {floorList.map(f => { const n = rows.filter(r => fold(r.issue.floor) === fold(f) && r.issue.status !== 'RESOLVED').length; return (
-                        <button key={f} onClick={() => { setFloor(f); setMsg('') }} disabled={!!busy || editing} className={chip(f === floor)}>{f}{n ? <span className="ml-1.5 opacity-70">{n}</span> : null}</button>) })}
-                </div>
-            </div>
             <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={e => { void pickPlan(e.target.files?.[0]); e.target.value = '' }} />
-            {(msg || busy) && <div role="status" className="px-3 py-2 text-sm bg-amber-50 border-b border-amber-200 text-amber-900 flex items-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin" />}{busy || msg}</div>}
-
-            {place ? (
-                <div className="px-3 py-2 bg-[#7A1216] text-white flex items-center gap-3">
-                    {beforePhotos(place.issue)[0] && <ThumbImg src={beforePhotos(place.issue)[0]} className="w-11 h-11 rounded-lg object-cover shrink-0" />}
-                    <div className="flex-1 min-w-0"><div className="text-sm font-bold truncate">{planUrl ? 'Chạm chỗ lỗi trên mặt bằng' : `Nạp mặt bằng ${floor} rồi chạm chỗ lỗi`}</div><div className="text-[13px] truncate">{defectCode(place.issue)} · {place.issue.title || 'Chưa mô tả'}</div></div>
-                    <button onClick={() => { setPlacing(null); setDraft(null) }} disabled={!!busy} className="min-h-[44px] px-3 rounded-lg border border-white/60 text-sm font-bold">Thôi</button>
-                </div>
-            ) : null}
+            {menu && <div className="fixed inset-0 z-[4]" onClick={() => { setMenu(false); setAskReplace(false) }} />}
+            {!editing && <div className="absolute z-[5] right-2 top-[max(env(safe-area-inset-top),8px)] flex gap-2">
+                <button onClick={() => { setMenu(v => !v); setAskReplace(false) }} aria-expanded={menu} disabled={!!busy} className={`${FLOAT} px-3.5 text-sm font-bold flex items-center gap-1.5 disabled:opacity-50`}>Tuỳ chọn<ChevronDown className="w-4 h-4" /></button>
+                <button onClick={close} aria-label="Đóng" className={`${FLOAT} w-11 flex items-center justify-center`}><X className="w-6 h-6" /></button>
+                {menu && <div className="absolute right-0 top-[52px] w-60 bg-white border border-slate-300 rounded-xl overflow-hidden">
+                    <button disabled={!rows.length} onClick={() => { setMenu(false); setMsg(''); setPdfOpen(true) }} className={MENU}><FileDown className="w-5 h-5 shrink-0" />Xuất A3</button>
+                    {planUrl && <button onClick={() => { setMenu(false); if (img) fit(img.box) }} className={MENU}><Maximize className="w-5 h-5 shrink-0" />Xem cả bản vẽ</button>}
+                    {planUrl && <button onClick={() => { if (onFloor.length && !askReplace) setAskReplace(true); else { setMenu(false); fileRef.current?.click() } }} className={MENU}><Upload className="w-5 h-5 shrink-0" />{askReplace ? 'Khác khổ thì ghim sẽ lệch. Bấm lần nữa để đổi' : 'Đổi mặt bằng'}</button>}
+                </div>}
+            </div>}
             <div className="flex-1 min-h-0 flex flex-col md:landscape:flex-row">
+            <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
+            <label className="absolute z-[3] left-2 top-[max(env(safe-area-inset-top),8px)]">
+                <span className="sr-only">Chọn tầng</span>
+                <select value={floor} disabled={!!busy || editing} onChange={e => { setFloor(e.target.value); setMsg('') }} className={`${FLOAT} appearance-none pl-3.5 pr-9 text-base font-bold max-w-[46vw] disabled:opacity-100`}>
+                    {floorList.map(f => { const n = rows.filter(r => fold(r.issue.floor) === fold(f) && r.issue.status !== 'RESOLVED').length; return <option key={f} value={f}>{f}{n ? ` · ${n} lỗi` : plans[f] ? '' : ' (chưa có mặt bằng)'}</option> })}
+                </select>
+                <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </label>
             {!planUrl ? (
                 <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6 text-center">
                     <p className="text-slate-700">{floor} chưa có mặt bằng.</p>
@@ -329,7 +331,12 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={e => zoomAt(local(e), e.deltaY < 0 ? 1.15 : 1 / 1.15)}>
                     <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.s})`, width: img?.w, height: img?.h, visibility: img ? 'visible' : 'hidden' }}>
                         <img key={planUrl} src={planUrl} alt={`Mặt bằng ${floor}`} draggable={false} className="max-w-none block bg-white"
-                            onLoad={e => { const s = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }; setSize({ ...s, url: planUrl }); fit(s) }} onError={() => setMsg('Không tải được mặt bằng, kiểm tra mạng.')} />
+                            crossOrigin="anonymous" onLoad={e => {
+                                const el = e.currentTarget, w = el.naturalWidth, h = el.naturalHeight
+                                let c = { x: 0, y: 0, w, h }
+                                try { c = contentBox(el, onFloor.map(r => r.issue.mark)) } catch { /* không đọc được điểm ảnh thì dùng cả tấm */ }
+                                setSize({ url: planUrl, w, h, box: c }); fit(c)
+                            }} onError={() => setMsg('Không tải được mặt bằng, kiểm tra mạng.')} />
                         {img && <svg className="absolute inset-0 pointer-events-none" width={img.w} height={img.h}>
                             {onFloor.map(r => <ellipse key={r.issue.id} cx={r.issue.mark.x * img.w} cy={r.issue.mark.y * img.h} rx={r.issue.mark.rx * img.w} ry={r.issue.mark.ry * img.h}
                                 fill={colorOf(r)} fillOpacity={r.issue.id === sel ? 0.25 : 0.08} stroke={colorOf(r)} strokeWidth={(r.issue.id === sel ? 4 : 2.5) / view.s} />)}
@@ -346,23 +353,31 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                     ))}
                 </div>
             )}
+            <div className="absolute z-[3] left-2 right-2 bottom-2 flex flex-col items-end gap-2 pointer-events-none">
+                {(msg || busy) && <div role="status" className="self-center max-w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-900 text-white flex items-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}{busy || msg}</div>}
+                {place ? (
+                    <div className="pointer-events-auto w-full max-w-md self-center px-2.5 py-2 rounded-xl bg-[#7A1216] text-white flex items-center gap-3">
+                        {beforePhotos(place.issue)[0] && <ThumbImg src={beforePhotos(place.issue)[0]} className="w-11 h-11 rounded-lg object-cover shrink-0" />}
+                        <div className="flex-1 min-w-0"><div className="text-sm font-bold truncate">{planUrl ? 'Chạm chỗ lỗi trên mặt bằng' : 'Nạp mặt bằng rồi chạm chỗ lỗi'}</div><div className="text-[13px] truncate">{defectCode(place.issue)} · {place.issue.title || 'Chưa mô tả'}</div></div>
+                        <button onClick={() => { setPlacing(null); setDraft(null) }} disabled={!!busy} className="min-h-[44px] px-3 rounded-lg border border-white/60 text-sm font-bold">Thôi</button>
+                    </div>
+                ) : !editing && !selected && <>
+                    {planUrl && !onFloor.length && !msg && !busy && <p className="self-center px-3 py-2 rounded-xl bg-white border border-slate-300 text-sm text-slate-700">Chạm hoặc khoanh chỗ lỗi. 2 ngón để phóng to, kéo.</p>}
+                    {(unpinned.length > 0 || onFloor.length > 0) && <button onClick={() => setListOpen(true)} className={`${FLOAT} pointer-events-auto md:landscape:hidden mb-[env(safe-area-inset-bottom)] px-3.5 text-sm font-bold flex items-center gap-2`}><List className="w-5 h-5" />Danh sách{unpinned.length ? <span className="min-w-[22px] h-[22px] px-1 rounded-full bg-[#7A1216] text-white text-[12px] flex items-center justify-center" aria-label={`${unpinned.length} chưa ghim`}>{unpinned.length}</span> : null}</button>}
+                </>}
+            </div>
+            </div>
 
-            {planUrl && !editing && !selected && (
-                <div className={`bg-white border-t border-slate-200 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),10px)] md:landscape:flex md:landscape:flex-col ${SIDE}`}>
-                    <div className="hidden md:landscape:block flex-1 min-h-0 overflow-y-auto -mx-3 mb-2">
-                        {issueList}
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <p className="flex-1 text-[13px] leading-snug text-slate-600">{pencil ? 'Bút khoanh lỗi, ngón tay kéo bản vẽ.' : 'Chạm hoặc khoanh chỗ lỗi. 2 ngón để phóng to, kéo.'}</p>
-                        <button onClick={() => setListOpen(true)} className="md:landscape:hidden shrink-0 min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-800 flex items-center gap-2"><List className="w-5 h-5" />Danh sách{unpinned.length ? <span className="min-w-[22px] h-[22px] px-1 rounded-full bg-[#7A1216] text-white text-[12px] flex items-center justify-center" aria-label={`${unpinned.length} chưa ghim`}>{unpinned.length}</span> : null}</button>
-                    </div>
+            {!editing && !selected && (
+                <div className={`hidden md:landscape:block bg-white border-slate-200 overflow-y-auto pb-3 ${SIDE} md:landscape:pt-[60px]`}>
+                    {unpinned.length || onFloor.length ? issueList : <p className="p-3 text-sm text-slate-600">Chưa có lỗi nào.</p>}
                 </div>
             )}
 
             {editing && draft && <NoteForm no={no} teams={teams} init={last} due={plusDays(today, DUE_DAYS.LOW)} onSave={save} onCancel={() => { setDraft(null); setEditing(false) }} />}
 
             {selected && !editing && (
-                <div className={`bg-white border-t border-slate-200 p-3 pb-[max(env(safe-area-inset-bottom),12px)] space-y-3 max-h-[50vh] overflow-y-auto ${SIDE}`}>
+                <div className={`bg-white border-t border-slate-200 p-3 pb-[max(env(safe-area-inset-bottom),12px)] space-y-3 max-h-[50vh] overflow-y-auto ${SIDE} md:landscape:pt-[64px]`}>
                     <div className="flex gap-3">
                         {(selected.issue.photoAfter || beforePhotos(selected.issue)[0]) && <a href={selected.issue.photoAfter || beforePhotos(selected.issue)[0]} target="_blank" rel="noreferrer"><img src={selected.issue.photoAfter || beforePhotos(selected.issue)[0]} alt="Ảnh lỗi" className="w-20 h-20 rounded-lg object-cover" /></a>}
                         <div className="flex-1 min-w-0">
@@ -372,9 +387,9 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                         </div>
                         <button onClick={() => setSel(null)} aria-label="Đóng lỗi" className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center shrink-0"><X className="w-5 h-5" /></button>
                     </div>
-                    {!selected.pending && <div className="flex gap-2">
+                    {!selected.pending && <div className="flex flex-wrap gap-2">
                         {selected.issue.status !== 'RESOLVED' && <>
-                            <label className="flex-1 min-h-[48px] rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 cursor-pointer"><Camera className="w-4 h-4" />Ảnh đã sửa
+                            <label className="flex-1 md:landscape:basis-full min-h-[48px] rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 cursor-pointer"><Camera className="w-4 h-4" />Ảnh đã sửa
                                 <input type="file" accept="image/*" capture="environment" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const r = selected; setBusy('Đang tải ảnh…'); const url = await uploadIssuePhoto(projectId, f, 'sua').catch(() => null); if (url) await patch(r, { photoAfter: url, status: 'FIXING' }); else { setBusy(''); setMsg('Tải ảnh không được, kiểm tra mạng.') } }} /></label>
                             <button disabled={!canResolve(selected.issue) || !!busy} onClick={() => patch(selected, { status: 'RESOLVED' })} className="flex-1 min-h-[48px] rounded-xl bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"><CheckCircle2 className="w-4 h-4" />Đạt</button>
                         </>}
@@ -402,7 +417,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
             {pdfOpen && <div className="absolute inset-0 z-10 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => !busy && setPdfOpen(false)}>
                 <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 pb-[max(env(safe-area-inset-bottom),16px)] space-y-3" onClick={e => e.stopPropagation()}>
                     <div className="font-bold text-slate-900">Xuất tờ A3 cho đội nào?</div>
-                    <div className="flex flex-wrap gap-1.5">{['', ...new Set(rows.map(r => r.team))].map(t => <button key={t} onClick={() => setPdfTeam(t)} className={chip(pdfTeam === t)}>{t || 'Tất cả'}</button>)}</div>
+                    <Pick label="Đội" value={pdfTeam} onChange={setPdfTeam} options={[...new Set(rows.map(r => r.team))]} empty="Tất cả các đội" />
                     <label className="flex items-center gap-2 min-h-[44px] text-sm text-slate-800"><input type="checkbox" className="w-5 h-5" checked={pdfDone} onChange={e => setPdfDone(e.target.checked)} />In cả lỗi đã đạt</label>
                     {msg && <p className="text-sm text-rose-700">{msg}</p>}
                     <button onClick={exportPdf} disabled={!pdfRows.length || !!busy} className="w-full min-h-[52px] rounded-xl bg-[#7A1216] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}{busy || `Xuất ${pdfRows.length} lỗi, ${sheetPages(pdfRows, plans, ROWS_PER_SHEET).length + photoSheets(pdfRows, plans).length} tờ`}</button>
@@ -415,6 +430,15 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
 const DeleteButton = ({ onDelete, disabled }: { onDelete: () => void; disabled: boolean }) => {
     const [ask, setAsk] = useState(false)
     return <button disabled={disabled} onClick={() => ask ? onDelete() : setAsk(true)} className={`min-h-[48px] px-3.5 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${ask ? 'bg-rose-700 border-rose-700 text-white' : 'border-slate-300 text-rose-700'}`} aria-label={ask ? 'Xác nhận xoá lỗi' : 'Xoá lỗi'}><Trash2 className="w-4 h-4" />{ask ? 'Xoá hẳn?' : ''}</button>
+}
+
+/** Ô xổ xuống chọn 1 giá trị (dùng bảng chọn của máy). */
+const Pick = ({ label, value, options, empty, onChange }: { label: string; value: string; options: string[]; empty: string; onChange: (v: string) => void }) => {
+    const all = !value || options.some(o => fold(o) === fold(value)) ? options : [value, ...options]
+    return <label className="relative block"><span className="sr-only">{label}</span>
+        <select value={all.find(o => fold(o) === fold(value)) || ''} onChange={e => onChange(e.target.value)} className={`w-full min-h-[48px] appearance-none rounded-xl border border-slate-300 bg-white pl-3 pr-8 text-base truncate ${value ? 'text-slate-900 font-semibold' : 'text-slate-600'}`}>
+            <option value="">{empty}</option>{all.map(o => <option key={o} value={o}>{o}</option>)}
+        </select><ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-600" /></label>
 }
 
 interface FormProps { no: number; teams: string[]; init: { team: string; surface: string }; due: string; onCancel: () => void; onSave: (v: { title: string; team: string; surface: string; due: string; photos: Blob[] }) => Promise<string | null> }
@@ -449,16 +473,17 @@ const NoteForm = ({ no, teams, init, due: due0, onCancel, onSave }: FormProps) =
     return (
         <div className={`bg-white border-t border-slate-200 p-3 pb-[max(env(safe-area-inset-bottom),12px)] space-y-3 max-h-[62vh] overflow-y-auto ${SIDE}`}
             onClickCapture={e => { if (performance.now() - openedAt.current < 400) { e.preventDefault(); e.stopPropagation() } }}>
-            <div className="flex items-center gap-2"><span className="min-w-[32px] h-8 px-2 rounded-full bg-[#C8102E] text-white font-bold flex items-center justify-center">{no}</span><b className="flex-1 text-slate-900">Lỗi gì ở đây?</b><VoiceButton onText={t => setTitle(c => appendSpoken(c, t))} onFallback={() => area.current?.focus()} /></div>
+            <div className="flex items-center gap-2"><span className="min-w-[32px] h-8 px-2 rounded-full bg-[#C8102E] text-white font-bold flex items-center justify-center">{no}</span><b className="flex-1 text-slate-900">Lỗi gì?</b><VoiceButton onText={t => setTitle(c => appendSpoken(c, t))} onFallback={() => area.current?.focus()} /></div>
             <textarea ref={area} rows={2} value={title} onChange={e => { setTitle(e.target.value); setErr('') }} placeholder="VD: Loang màu, sơn lại cả mảng" className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base text-slate-900" />
-            <div className="flex gap-1.5 overflow-x-auto md:flex-wrap">{PHRASES.map(p => <button key={p} onClick={() => { setTitle(c => appendSpoken(c, p)); setErr('') }} className={chip(false)}>{p}</button>)}</div>
-            <div className="flex gap-1.5 overflow-x-auto md:flex-wrap" aria-label="Vị trí">{SURFACES.map(p => <button key={p} aria-pressed={surface === p} onClick={() => setSurface(surface === p ? '' : p)} className={chip(surface === p)}>{p}</button>)}</div>
-            <div><div className="text-[13px] font-semibold text-slate-600 mb-1">Đội sửa</div>
-                <div className="flex gap-1.5 overflow-x-auto md:flex-wrap pb-1">{teams.map(t => <button key={t} aria-pressed={fold(t) === fold(team)} onClick={() => { setTeam(t); setErr('') }} className={chip(fold(t) === fold(team))}>{t}</button>)}</div></div>
+            <div className="grid grid-cols-2 md:landscape:grid-cols-1 gap-2">
+                <Pick label="Đội sửa" value={team} onChange={v => { setTeam(v); setErr('') }} options={teams} empty="Chọn đội sửa" />
+                <Pick label="Vị trí" value={surface} onChange={setSurface} options={SURFACES} empty="Vị trí: sàn, tường…" />
+                <Pick label="Lỗi hay gặp" value="" onChange={v => { if (v) setTitle(c => appendSpoken(c, v)); setErr('') }} options={PHRASES} empty="Thêm lỗi hay gặp" />
+                <label className="min-h-[48px] rounded-xl border border-slate-300 text-sm text-slate-700 flex items-center gap-2 pl-3 pr-2">Hạn<input type="date" value={due} onChange={e => setDue(e.target.value)} className="flex-1 min-w-0 bg-transparent text-base text-slate-900 outline-none" /></label>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-                <label className="min-h-[48px] px-4 rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center gap-2 cursor-pointer"><Camera className="w-5 h-5" />Ảnh<input type="file" accept="image/*" capture="environment" hidden onChange={e => { void add(e.target.files); e.target.value = '' }} /></label>
+                <label className="min-h-[48px] flex-1 justify-center px-4 rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center gap-2 cursor-pointer"><Camera className="w-5 h-5" />Chụp ảnh<input type="file" accept="image/*" capture="environment" hidden onChange={e => { void add(e.target.files); e.target.value = '' }} /></label>
                 {photos.map(p => <button key={p.url} aria-label="Bỏ ảnh" onClick={() => setPhotos(l => l.filter(x => x.url !== p.url))} className="relative shrink-0"><img src={p.url} alt="" className="w-12 h-12 rounded-lg object-cover" /><X className="absolute -top-1 -right-1 w-4 h-4 bg-slate-900 text-white rounded-full" /></button>)}
-                <label className="ml-auto text-sm text-slate-700 flex items-center gap-1.5">Hạn<input type="date" value={due} onChange={e => setDue(e.target.value)} className="border border-slate-300 rounded-lg px-2 min-h-[44px] text-base" /></label>
             </div>
             {err && <p role="alert" className="text-sm text-rose-700">{err}</p>}
             <div className="sticky bottom-0 bg-white pt-2 flex gap-2"><button onClick={onCancel} disabled={busy} className="px-5 min-h-[52px] rounded-xl border border-slate-300 font-bold text-slate-700">Huỷ</button><button onClick={submit} disabled={busy} className="flex-1 min-h-[52px] rounded-xl bg-[#7A1216] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">{busy && <Loader2 className="w-5 h-5 animate-spin" />}Lưu lỗi {no}</button></div>
