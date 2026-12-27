@@ -316,7 +316,9 @@ export const useSiteData = () => {
   /** Tải lại đúng 1 hạng mục từ DB (sau khi ghi lỗi / đổi trạng thái theo kiểu đọc-gộp-ghi). */
   const refreshTask = useCallback(async (taskId: string) => {
     const { data } = await supabase.from('construction_tasks').select('*').eq('id', taskId).single();
-    if (data) setTasks(prev => prev.map(t => t.id === taskId ? (data as SupabaseTask) : t));
+    // Hạng mục vừa tạo (VD "túi chung" cho lỗi) chưa có trong danh sách → thêm vào, không thì lỗi mới ghi không hiện ra.
+    if (data) setTasks(prev => prev.some(t => t.id === taskId) ? prev.map(t => t.id === taskId ? (data as SupabaseTask) : t)
+      : prev[0]?.project_id === data.project_id ? [...prev, data as SupabaseTask] : prev);
   }, []);
 
   const updateTaskProgress = async (taskId: string, progress: number, spent?: number) => {

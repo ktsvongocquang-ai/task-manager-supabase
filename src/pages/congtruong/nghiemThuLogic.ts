@@ -1,0 +1,84 @@
+import { NO_TEAM, allIssues, fold, type IssueRow, type SiteIssue } from './hangMucLogic'
+
+/**
+ * NOTE LỖI NGHIỆM THU — phần tính toán (không đụng giao diện, có test riêng).
+ * Lỗi nghiệm thu là lỗi thường (SiteIssue) có thêm vùng khoanh `mark` trên mặt bằng tầng, nên vẫn nằm chung
+ * danh sách lỗi, PDF đội, link đội và Zalo như lỗi chụp. Không cần đổi database.
+ * Mặt bằng từng tầng lưu bằng thẻ trên hạng mục "túi chung": "mat_bang:<tầng>|<link ảnh>".
+ */
+
+/** Vùng khoanh hình bầu dục, tính theo tỉ lệ 0..1 của ảnh mặt bằng nên phóng to / in A3 vẫn đúng chỗ. */
+export interface PlanMark { x: number; y: number; rx: number; ry: number }
+
+export const PLAN_TAG = 'mat_bang:'
+
+export function plansOf(tags: string[] | null | undefined): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const t of tags || []) {
+        if (typeof t !== 'string' || !t.startsWith(PLAN_TAG)) continue
+        const cut = t.indexOf('|')
+        if (cut > PLAN_TAG.length) out[t.slice(PLAN_TAG.length, cut)] = t.slice(cut + 1)
+    }
+    return out
+}
+
+/** Đặt / thay mặt bằng 1 tầng, giữ nguyên mọi thẻ khác. */
+export function withPlan(tags: string[] | null | undefined, floor: string, url: string): string[] {
+    const name = floor.replace(/\|/g, ' ').trim()
+    const keep = (tags || []).filter(t => !(t.startsWith(PLAN_TAG) && fold(t.slice(PLAN_TAG.length, t.indexOf('|'))) === fold(name)))
+    return [...keep, `${PLAN_TAG}${name}|${url}`]
+}
+
+/** Số khoanh trên mặt bằng = số cuối của mã lỗi ("NT2712-6" → 6), nên chỉ có 1 bộ số. */
+export const markNo = (i: Pick<SiteIssue, 'code'>): number => {
+    const m = /^NT\d{4}-(\d+)$/.exec(String(i.code || ''))
+    return m ? Number(m[1]) : 0
+}
+
+/** Số kế tiếp: chạy liên tục cả công trình, không quay về 1 ở lần nghiệm thu sau. */
+export const nextNo = (codes: (string | null | undefined)[]): number => Math.max(0, ...codes.map(code => markNo({ code }))) + 1
+
+export const acceptanceCode = (no: number, isoDate: string) => `NT${isoDate.slice(8, 10)}${isoDate.slice(5, 7)}-${no}`
+
+/** Từ 2 điểm kéo tay → vùng khoanh. Chỉ chạm (kéo quá ngắn) thì ra vòng tròn mặc định. Kích thước tính theo px của ảnh. */
+export function markFromDrag(a: { x: number; y: number }, b: { x: number; y: number }, img: { w: number; h: number }, tapRadius: number): PlanMark {
+    const c = (n: number) => Math.max(0, Math.min(1, n))
+    const tap = Math.hypot(a.x - b.x, a.y - b.y) < tapRadius * 0.6
+    if (tap) return { x: c(a.x / img.w), y: c(a.y / img.h), rx: tapRadius / img.w, ry: tapRadius / img.h }
+    const x0 = c(Math.min(a.x, b.x) / img.w), x1 = c(Math.max(a.x, b.x) / img.w)
+    const y0 = c(Math.min(a.y, b.y) / img.h), y1 = c(Math.max(a.y, b.y) / img.h)
+    const min = tapRadius * 0.4
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rx: Math.max((x1 - x0) / 2, min / img.w), ry: Math.max((y1 - y0) / 2, min / img.h) }
+}
+
+export interface MarkedRow { issue: SiteIssue & { mark: PlanMark }; team: string; taskId: string; no: number; pending?: boolean }
+
+/** Lỗi có khoanh trên mặt bằng, xếp theo số. `extra` = lỗi còn nằm chờ trên máy vì mất sóng. */
+export function markedRows(tasks: Parameters<typeof allIssues>[0], extra: { taskId: string; issue: SiteIssue }[] = []): MarkedRow[] {
+    const rows: MarkedRow[] = allIssues(tasks).filter((r: IssueRow) => r.issue.mark)
+        .map(r => ({ issue: r.issue as MarkedRow['issue'], team: r.team, taskId: r.task.id, no: markNo(r.issue) }))
+    const have = new Set(rows.map(r => r.issue.id))
+    for (const e of extra) if (e.issue.mark && !have.has(e.issue.id)) rows.push({ issue: e.issue as MarkedRow['issue'], team: (e.issue.team || '').trim() || NO_TEAM, taskId: e.taskId, no: markNo(e.issue), pending: true })
+    return rows.sort((a, b) => a.no - b.no)
+}
+
+/** Số dòng lỗi vừa 1 tờ A3 (xem ROW trong nghiemThuPdf.ts). */
+export const ROWS_PER_SHEET = 13
+
+export const TEAM_COLORS = ['#C8102E', '#1D5FA8', '#7A3FB0', '#B45309', '#0F766E', '#BE185D', '#4D5B1F', '#475569']
+/** Mỗi đội 1 màu, cố định theo thứ tự đội xuất hiện. */
+export function teamColors(rows: MarkedRow[]): Map<string, string> {
+    const m = new Map<string, string>()
+    for (const r of rows) { const k = fold(r.team); if (!m.has(k)) m.set(k, TEAM_COLORS[m.size % TEAM_COLORS.length]) }
+    return m
+}
+
+export interface SheetPage { floor: string; planUrl: string; rows: MarkedRow[]; part: number; parts: number }
+/** Chia tờ A3: mỗi tầng 1 tờ, quá `per` lỗi thì sang tờ sau (tờ nào chỉ khoanh đúng các số trong danh sách của tờ đó). */
+export function sheetPages(rows: MarkedRow[], plans: Record<string, string>, per: number): SheetPage[] {
+    return Object.entries(plans).flatMap(([floor, planUrl]) => {
+        const mine = rows.filter(r => fold(r.issue.floor) === fold(floor))
+        const parts = Math.ceil(mine.length / per)
+        return Array.from({ length: parts }, (_, i) => ({ floor, planUrl, rows: mine.slice(i * per, (i + 1) * per), part: i + 1, parts }))
+    })
+}

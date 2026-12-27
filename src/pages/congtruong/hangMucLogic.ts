@@ -26,6 +26,8 @@ export interface SiteIssue {
     createdBy?: string | null
     /** Tất cả ảnh lỗi (tối đa 3). photoBefore = ảnh đầu, giữ để đọc được dữ liệu cũ. */
     photos?: string[] | null
+    /** Lỗi nghiệm thu: vùng khoanh trên mặt bằng của tầng (tỉ lệ 0..1). Lỗi chụp thường không có. */
+    mark?: { x: number; y: number; rx: number; ry: number } | null
 }
 
 export const CAUSES: { value: IssueCause; label: string }[] = [

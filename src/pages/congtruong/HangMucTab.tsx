@@ -1,7 +1,7 @@
 import { useProjectTeams } from './projectTeams'
 import { saveTaskFields, startWriteSync } from './writeQueue'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { quickFields,
@@ -11,6 +11,7 @@ import { quickFields,
     weekGoals, isTaskDone,
 } from './hangMucLogic'
 import { CaptureIssue, IssueListView } from './LoiViews'
+import { NghiemThuLoi } from './NghiemThuLoi'
 import { uploadIssuePhoto } from './loiUpload'
 import { onQueueChange, patchIssue, pendingIssues, removeIssue, startIssueSync } from './issueStore'
 import { buildDefectPdf, pdfFileName, shareOrDownloadPdf } from './defectPdf'
@@ -82,6 +83,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
     const [presetTeam, setPresetTeam] = useState<string | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
+    const [nghiemThu, setNghiemThu] = useState(false)
     const [pendingNote, setPendingNote] = useState(0)
     const engineerId = useAuthStore(s => s.profile?.id) || null
     const today = todayLocal()
@@ -227,6 +229,9 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
                     {diaryToday && <span className="absolute top-1.5 right-1.5 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" />NK</span>}
                 </button>
+                <button onClick={() => setNghiemThu(true)} className="col-span-3 py-3.5 rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] bg-white text-[#7A1216] border-2 border-[#7A1216]">
+                    <ClipboardCheck className="w-6 h-6" />Note lỗi nghiệm thu
+                </button>
             </div>}
             {canWrite && (() => { const due = clientDue(); return due && !clientSent(projectId, today, due) ? (
                 <button onClick={() => setReportOpen(true)} className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 text-left">
@@ -333,6 +338,11 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     initialShots={issueSeed} presetTeam={presetTeam}
                     onClose={() => { setCapture(undefined); setIssueSeed(undefined); setPresetTeam(undefined) }}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
+            )}
+
+            {nghiemThu && (
+                <NghiemThuLoi projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} teams={teamOpts} floors={floorOpts}
+                    onRefreshTask={onRefreshTask} onClose={() => setNghiemThu(false)} />
             )}
 
             {reportOpen && (
