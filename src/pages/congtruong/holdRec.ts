@@ -24,6 +24,13 @@ export async function prepMic(): Promise<boolean> {
     }
 }
 
+let active = 0
+let idle: ReturnType<typeof setTimeout> | null = null
+/** Tắt mic sau 20 giây không ai thu âm (giữ mở một lúc để lần nói kế không phải xin lại). */
+export function releaseMicSoon() {
+    if (idle) clearTimeout(idle)
+    idle = setTimeout(() => { idle = null; if (active <= 0) releaseMic() }, 20000)
+}
 export function releaseMic() { mic?.getTracks().forEach(t => t.stop()); mic = null }
 
 const pickMime = () => ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => { try { return MediaRecorder.isTypeSupported(t) } catch { return false } }) || ''
@@ -38,7 +45,8 @@ export function startRec(): Recording | null {
         const chunks: Blob[] = []
         rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data) }
         const done = new Promise<Blob>(res => { rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || 'audio/mp4' })) })
-        rec.start()
+        rec.start(); active++; if (idle) { clearTimeout(idle); idle = null }
+        void done.then(() => { active-- })
         micLogNote(`thu âm bắt đầu (${rec.mimeType || mime || '?'})`)
         return { t0: Date.now(), stop: () => { try { if (rec.state !== 'inactive') rec.stop() } catch { /* bỏ qua */ } return done } }
     } catch (e) {

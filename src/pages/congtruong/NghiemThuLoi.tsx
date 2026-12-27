@@ -236,7 +236,13 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks: server
         if (!focus || !img || !b) return
         const v = viewRef.current, x = v.x + focus.x * img.w * v.s, y = v.y + focus.y * img.h * v.s, pad = 56
         if (x < pad || y < pad || x > b.clientWidth - pad || y > b.clientHeight - pad) {
-            const to = { s: v.s, x: v.x + b.clientWidth / 2 - x, y: v.y + b.clientHeight / 2 - y }
+            // Đưa vào giữa nhưng không kéo quá mép bản vẽ, khỏi chừa mảng trống
+            const c = img.box, hold = (n: number, lo: number, hi: number) => lo < hi ? Math.max(lo, Math.min(hi, n)) : n
+            const to = {
+                s: v.s,
+                x: hold(v.x + b.clientWidth / 2 - x, b.clientWidth - (c.x + c.w) * v.s - 8, 8 - c.x * v.s),
+                y: hold(v.y + b.clientHeight / 2 - y, b.clientHeight - (c.y + c.h) * v.s - 8, 60 - c.y * v.s),
+            }
             moved.current = { from: moved.current && moved.current.to === v ? moved.current.from : v, to }; setView(to)
         }
     }, [focusKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -502,7 +508,10 @@ const NoteForm = ({ no, teams, init, due: due0, onCancel, onSave }: FormProps) =
                 <Pick label="Đội sửa" value={team} onChange={v => { setTeam(v); setErr('') }} options={teams} empty="Chọn đội sửa" />
                 <Pick label="Vị trí" value={surface} onChange={setSurface} options={SURFACES} empty="Vị trí: sàn, tường…" />
                 <Pick label="Lỗi hay gặp" value="" onChange={v => { if (v) setTitle(c => appendSpoken(c, v)); setErr('') }} options={PHRASES} empty="Thêm lỗi hay gặp" />
-                <label className="min-h-[48px] rounded-xl border border-slate-300 text-sm text-slate-700 flex items-center gap-2 pl-3 pr-2">Hạn<input type="date" value={due} onChange={e => setDue(e.target.value)} className="flex-1 min-w-0 bg-transparent text-base text-slate-900 outline-none" /></label>
+                {/* iPhone viết ngày dài "ngày 29 thg 12, 2026" tràn ô → tự ghi 29/12, ô chọn ngày của máy nằm trong suốt phía trên */}
+                <label className="relative min-h-[48px] rounded-xl border border-slate-300 text-base text-slate-900 flex items-center pl-3 pr-8 focus-within:ring-2 focus-within:ring-slate-900">{due ? `Hạn ${due.slice(8, 10)}/${due.slice(5, 7)}` : <span className="text-slate-600">Hạn sửa</span>}
+                    <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-600" />
+                    <input type="date" aria-label="Hạn sửa" value={due} onChange={e => setDue(e.target.value)} onClick={e => { try { e.currentTarget.showPicker() } catch { /* máy tự mở */ } }} className="absolute inset-0 w-full h-full opacity-0 appearance-none" /></label>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <label className="min-h-[48px] flex-1 justify-center px-4 rounded-xl border border-slate-300 text-sm font-bold text-slate-800 flex items-center gap-2 cursor-pointer"><Camera className="w-5 h-5" />Chụp ảnh<input type="file" accept="image/*" capture="environment" hidden onChange={e => { void add(e.target.files); e.target.value = '' }} /></label>
