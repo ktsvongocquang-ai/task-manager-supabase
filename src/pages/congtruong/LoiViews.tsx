@@ -1,7 +1,7 @@
 import { useProjectTeams } from './projectTeams'
 import { authFetch } from '../../services/authFetch'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, Download, FileDown, ImagePlus, Link2, Loader2, Search, X } from 'lucide-react'
+import { Camera, Download, FileDown, ImagePlus, Link2, Loader2, MapPin, Search, X } from 'lucide-react'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { supabase } from '../../services/supabase'
@@ -87,6 +87,8 @@ interface CaptureProps {
     /** Gọi sau mỗi lần lưu: 'sent' = đã lên hệ thống, 'queued' = mất sóng, đang chờ gửi. */
     onSaved: (taskId: string, status: 'sent' | 'queued') => void
     onClose: () => void
+    /** Chụp xong → mở mặt bằng để ghim các lỗi vừa chụp */
+    onPin?: () => void
     projectName?: string
     authorName?: string
     /** Đội điền sẵn (mở từ danh sách lỗi đang lọc theo 1 đội) */
@@ -101,7 +103,7 @@ let camBroken = false
 /** Lỗi đã lưu trong đợt chụp này — giữ ảnh trên máy để ra ngay 1 file PDF, khỏi chờ tải lên. */
 type BatchItem = { taskName: string; issue: SiteIssue; urls: string[] }
 
-export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, initialShots, presetTeam }: CaptureProps) => {
+export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, fixedTask, onSaved, onClose, onPin, initialShots, presetTeam }: CaptureProps) => {
     const today = todayLocal()
     const opts = useIssueOptions(tasks)
     const { all: allTeams } = useProjectTeams(projectId)
@@ -365,9 +367,12 @@ export const CaptureIssue = ({ projectId, projectName = '', authorName, tasks, f
                 <button onClick={exportBatch} disabled={pdfBusy} className="w-full py-4 rounded-xl bg-[#7A1216] text-white text-base font-bold flex items-center justify-center gap-2 disabled:opacity-50">
                     {pdfBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}Gửi PDF {batch.length} lỗi cho đội
                 </button>
-                <button onClick={() => savePhotosToPhone(batch, false)} disabled={phoneBusy} className="w-full py-3.5 rounded-xl border-2 border-slate-900 bg-white text-slate-900 text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-                    {phoneBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}Lưu ảnh có chữ về máy
-                </button>
+                <div className="flex gap-2">
+                    <button onClick={() => savePhotosToPhone(batch, false)} disabled={phoneBusy} className="flex-1 min-h-[48px] rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 flex items-center justify-center gap-1.5 disabled:opacity-50">
+                        {phoneBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}Lưu ảnh về máy
+                    </button>
+                    {onPin && <button onClick={() => { close(); onPin() }} className="flex-1 min-h-[48px] rounded-xl border border-[#7A1216] text-sm font-semibold text-[#7A1216] flex items-center justify-center gap-1.5"><MapPin className="w-4 h-4" />Ghim lỗi</button>}
+                </div>
                 <div className="flex gap-2">
                     <button onClick={() => { setDoneView(false); setNote(''); openCam() }} className="flex-1 py-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800">Chụp tiếp</button>
                     <button onClick={close} className="flex-1 py-3 rounded-xl bg-slate-900 text-white text-sm font-semibold">Xong</button>

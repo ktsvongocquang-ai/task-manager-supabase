@@ -1,4 +1,4 @@
-import { fold } from './hangMucLogic'
+import { defectCode, fold } from './hangMucLogic'
 import { ROWS_PER_SHEET, photoSheets, sheetPages, teamColors, type MarkedRow, type PlanMark } from './nghiemThuLogic'
 
 /**
@@ -93,7 +93,7 @@ export async function buildAcceptanceSheet(input: AcceptanceSheetInput): Promise
         g.save(); g.translate(ix, turn ? iy + ih : iy); if (turn) g.rotate(-Math.PI / 2)
         g.drawImage(im, box.x, box.y, box.w, box.h, 0, 0, box.w * k, box.h * k); g.restore()
         g.strokeStyle = '#999'; g.lineWidth = 2; g.strokeRect(px, TOP, pw, ph)
-        labels(`${pg.floor}${pg.parts > 1 ? ` (${pg.part}/${pg.parts})` : ''}`, [input.projectName, 'Lỗi nghiệm thu', day, input.label, input.author && `Lập: ${input.author}`].filter(Boolean).join(' · '), px + 10, TOP + 10, pw - 20)
+        labels(`${pg.floor}${pg.parts > 1 ? ` (${pg.part}/${pg.parts})` : ''}`, [input.projectName, 'Lỗi cần sửa', day, input.label, input.author && `Lập: ${input.author}`].filter(Boolean).join(' · '), px + 10, TOP + 10, pw - 20)
         /** Tâm và bán kính vùng khoanh trên tờ giấy (đã tính cắt viền, xoay). */
         const place = (m: PlanMark) => {
             const u = (m.x * nw - box.x) * k, v = (m.y * nh - box.y) * k, a = m.rx * nw * k, b = m.ry * nh * k
@@ -125,7 +125,7 @@ export async function buildAcceptanceSheet(input: AcceptanceSheetInput): Promise
             lines.forEach((l, n) => text(l, tx, y + 30 + n * lh, fs, 700))
             const my = y + 30 + lines.length * lh
             text(wrap([r.team, r.issue.area].filter(Boolean).join(' · '), 19, 400, tw, 1)[0], tx, my, 19, 400, '#333')
-            text(`Hạn ${ddmm(r.issue.dueDate)} · ${r.issue.code}`, tx, my + 22, 18, 400, '#555')
+            text(`Hạn ${ddmm(r.issue.dueDate)} · ${defectCode(r.issue)}`, tx, my + 22, 18, 400, '#555')
             g.strokeStyle = '#555'; g.lineWidth = 2; g.strokeRect(lx + LIST_W - 76, y + 24, 72, 72)
             if (r.issue.status === 'RESOLVED') text('Đạt', lx + LIST_W - 40, y + 68, 24, 700, '#2E7D4F', 'center')
             g.strokeStyle = '#ddd'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, y + ROW); g.lineTo(lx + LIST_W, y + ROW); g.stroke()

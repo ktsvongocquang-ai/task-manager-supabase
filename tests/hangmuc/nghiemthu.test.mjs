@@ -16,8 +16,17 @@ const iss = (no, over = {}) => ({ id: 'i' + no, code: `NT2712-${no}`, title: 'x'
 
 test('số chạy liên tục qua nhiều ngày, không tính mã lỗi chụp thường', () => {
   assert.equal(L.nextNo([]), 1);
-  assert.equal(L.nextNo(['NT2712-5', 'SN2712-9', null, 'NT0101-7']), 8);
+  assert.equal(L.nextNo(['NT2712-5', 'SN2712-9', null, 'NT0101-7'].map(code => ({ code }))), 8);
   assert.equal(L.acceptanceCode(8, '2027-01-03'), 'NT0301-8');
+});
+test('ghim lỗi đã chụp: giữ mã cũ, số ghim nối tiếp, hết nằm trong danh sách chưa ghim', () => {
+  const snap = iss(0, { id: 's', code: 'SN2712-9', mark: null });
+  assert.equal(L.unpinnedRows([{ id: 't', name: 'x', issues: [snap, iss(4), { ...snap, id: 'd', status: 'RESOLVED' }] }]).length, 1);
+  const no = L.nextNo([iss(4), snap]);
+  const pinned = { ...snap, mark: { ...mark, no } };
+  assert.equal(L.markNo(pinned), 5);
+  assert.equal(L.nextNo([iss(4), pinned]), 6);
+  assert.equal(L.bornPinned(pinned), false); assert.equal(L.bornPinned(iss(4)), true);
 });
 test('thay mặt bằng 1 tầng giữ nguyên thẻ khác', () => {
   let t = L.withPlan(['loi-chung'], 'Lầu 1', 'https://a/1.jpg');

@@ -1,7 +1,7 @@
 import { useProjectTeams } from './projectTeams'
 import { saveTaskFields, startWriteSync } from './writeQueue'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, CloudOff, FileText, Loader2, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ChevronRight, CloudOff, FileText, Loader2, MapPin, Pencil, Plus, Receipt, Send, Trash2, Users, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { quickFields,
@@ -83,11 +83,13 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
     const [issueSeed, setIssueSeed] = useState<Shot[] | undefined>(undefined)
     const [presetTeam, setPresetTeam] = useState<string | undefined>(undefined)
     const [reportOpen, setReportOpen] = useState(false)
-    const [nghiemThu, setNghiemThu] = useState(false)
+    /** undefined = đóng; issueId = mở để ghim / xem đúng lỗi đó; unpinned = mở danh sách lỗi vừa chụp chưa ghim */
+    const [ghim, setGhim] = useState<{ issueId?: string; unpinned?: boolean } | undefined>(undefined)
     const [pendingNote, setPendingNote] = useState(0)
     const engineerId = useAuthStore(s => s.profile?.id) || null
     const today = todayLocal()
     const allIss = tasks.flatMap(t => asIssues(t))
+    const chuaGhim = allIss.filter(i => !i.mark && i.status !== 'RESOLVED').length
     // Công trình đã khai đội (Thiết lập) → chỉ bày đúng các đội đó (+ đội đang có lỗi để không mất dấu). Chưa khai → như cũ.
     const { names: setTeams } = useProjectTeams(projectId)
     const teamOpts = setTeams.length ? distinctValues([...setTeams, ...allIss.map(i => i.team)]) : distinctValues([...allIss.map(i => i.team), ...tasks.map(t => t.subcontractor)], DEFAULT_TEAMS)
@@ -221,16 +223,16 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {mode !== 'progress' && <>
             {/* 2 nút = 2 việc: CHỤP LỖI (ra lỗi có đội, hạng mục, mã) và BÁO CÁO (trong đó có nút chụp ảnh thi công, ảnh lưu ngay) */}
             <p className="px-1 text-sm text-slate-600">{hello ? <>Chào <b className="text-slate-900">{hello}</b> · </> : null}{todayFeed.length ? <>hôm nay đã ghi <b className="text-slate-900">{todayFeed.filter(x => !x.issue).length}</b> ảnh/ghi chú · <b className={todayFeed.some(x => x.issue) ? 'text-rose-700' : 'text-slate-900'}>{todayFeed.filter(x => x.issue).length}</b> lỗi</> : 'hôm nay chưa ghi gì — vào Báo cáo để chụp ảnh thi công, thấy lỗi thì bấm Chụp lỗi.'}</p>
-            {canWrite && <div className="grid grid-cols-3 gap-2">
+            {canWrite && <div className="grid grid-cols-4 gap-2">
                 <button onClick={() => { setIssueSeed(undefined); setPresetTeam(undefined); setCapture(null) }} className="col-span-2 py-5 rounded-2xl bg-[#7A1216] text-white text-lg font-bold flex items-center justify-center gap-2.5 active:scale-[0.98]">
                     <Camera className="w-7 h-7" />Chụp lỗi
+                </button>
+                <button onClick={() => setGhim({})} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-[#7A1216] border-2 border-[#7A1216] relative">
+                    <MapPin className="w-6 h-6" />Ghim lỗi{chuaGhim ? <span aria-label={`${chuaGhim} lỗi chưa ghim`} className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-[#7A1216] text-white text-[12px] flex items-center justify-center">{chuaGhim}</span> : null}
                 </button>
                 <button onClick={() => setReportOpen(true)} className="py-3.5 rounded-2xl text-[15px] font-bold flex flex-col items-center justify-center gap-1 active:scale-[0.98] bg-white text-slate-900 border-2 border-slate-900 relative">
                     <FileText className="w-6 h-6" />Báo cáo{quickToday ? <span className="text-[11px] font-semibold text-slate-500 -mt-1">{quickToday} ảnh hôm nay</span> : null}
                     {diaryToday && <span className="absolute top-1.5 right-1.5 text-[10px] font-bold text-emerald-700 flex items-center gap-0.5"><CheckCircle2 className="w-3 h-3" />NK</span>}
-                </button>
-                <button onClick={() => setNghiemThu(true)} className="col-span-3 py-3.5 rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] bg-white text-[#7A1216] border-2 border-[#7A1216]">
-                    <ClipboardCheck className="w-6 h-6" />Note lỗi nghiệm thu
                 </button>
             </div>}
             {canWrite && (() => { const due = clientDue(); return due && !clientSent(projectId, today, due) ? (
@@ -336,13 +338,14 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
             {capture !== undefined && (
                 <CaptureIssue projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} fixedTask={capture}
                     initialShots={issueSeed} presetTeam={presetTeam}
+                    onPin={() => setGhim({ unpinned: true })}
                     onClose={() => { setCapture(undefined); setIssueSeed(undefined); setPresetTeam(undefined) }}
                     onSaved={(taskId, status) => { if (status === 'sent') onRefreshTask(taskId); setToast(status === 'queued' ? 'Mất sóng — lỗi đã lưu trên máy, sẽ tự gửi.' : 'Đã lưu lỗi.') }} />
             )}
 
-            {nghiemThu && (
+            {ghim && (
                 <NghiemThuLoi projectId={projectId} projectName={projectName} authorName={authorName} tasks={tasks} teams={teamOpts} floors={floorOpts}
-                    onRefreshTask={onRefreshTask} onClose={() => setNghiemThu(false)} />
+                    onRefreshTask={onRefreshTask} issueId={ghim.issueId} startUnpinned={ghim.unpinned} onClose={() => setGhim(undefined)} />
             )}
 
             {reportOpen && (
@@ -364,6 +367,7 @@ export const HangMucTab = ({ projectId, projectName = '', authorName, tasks, can
                     onRefreshTask={onRefreshTask}
                     onExpenseAdded={loadExtra}
                     onAddIssue={() => setCapture(openTask)}
+                    onPin={id => { setOpenId(null); setGhim({ issueId: id }) }}
                 />
             )}
 
@@ -454,10 +458,12 @@ interface DetailProps {
     onRefreshTask: Props['onRefreshTask']
     onExpenseAdded: () => Promise<void> | void
     onAddIssue: () => void
+    /** Ghim lỗi lên mặt bằng / xem chỗ đã ghim */
+    onPin: (issueId: string) => void
     projectName: string; authorName?: string; teamOpts: string[]; floorOpts: string[]
 }
 
-const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue, projectName, authorName, teamOpts, floorOpts }: DetailProps) => {
+const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expenses, onClose, onRefreshTask, onExpenseAdded, onAddIssue, onPin, projectName, authorName, teamOpts, floorOpts }: DetailProps) => {
     const issues = asIssues(task)
     const stage = stageOf(task)
     const [forecast, setForecast] = useState(forecastOf(task) || '')
@@ -660,8 +666,8 @@ const Detail = ({ task, projectId, canWrite, canSeeMoney, today, row, logs, expe
                                                 {busy === 'photo-' + i.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}Ảnh đã sửa
                                                 <input type="file" accept="image/*" capture="environment" hidden onChange={e => { addAfterPhoto(i.id, e.target.files?.[0]); e.target.value = '' }} />
                                             </label>}
-                                            <button type="button" aria-label="Sửa lỗi" onClick={() => startEdit(i)} className={`${i.status === 'RESOLVED' ? 'ml-auto ' : ''}w-10 h-10 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700`}><Pencil className="w-4 h-4" /></button>
-                                            <button type="button" aria-label="Xoá lỗi" disabled={busy === 'issues'} onClick={() => deleteIssue(i.id)} className="w-10 h-10 flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 disabled:opacity-40"><Trash2 className="w-4 h-4" /></button>
+                                            {(i.mark || i.status !== 'RESOLVED') && <button type="button" onClick={() => onPin(i.id)} aria-label={i.mark ? 'Xem vị trí trên mặt bằng' : 'Ghim lên mặt bằng'} className={`${i.status === 'RESOLVED' ? 'ml-auto ' : ''}w-10 h-10 flex items-center justify-center rounded-lg border ${i.mark ? 'border-[#7A1216] bg-[#7A1216] text-white' : 'border-slate-200 bg-white text-[#7A1216]'}`}><MapPin className="w-4 h-4" /></button>}
+                                            <button type="button" aria-label="Sửa lỗi" onClick={() => startEdit(i)} className={`${i.status === 'RESOLVED' && !i.mark ? 'ml-auto ' : ''}w-10 h-10 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700`}><Pencil className="w-4 h-4" /></button>
                                         </div>}
                                     </div>
                                 )

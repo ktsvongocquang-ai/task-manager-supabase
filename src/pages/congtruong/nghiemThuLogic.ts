@@ -8,7 +8,7 @@ import { NO_TEAM, allIssues, beforePhotos, fold, type IssueRow, type SiteIssue }
  */
 
 /** Vùng khoanh hình bầu dục, tính theo tỉ lệ 0..1 của ảnh mặt bằng nên phóng to / in A3 vẫn đúng chỗ. */
-export interface PlanMark { x: number; y: number; rx: number; ry: number }
+export interface PlanMark { x: number; y: number; rx: number; ry: number; /** Số ghim */ no?: number }
 
 export const PLAN_TAG = 'mat_bang:'
 
@@ -29,14 +29,22 @@ export function withPlan(tags: string[] | null | undefined, floor: string, url: 
     return [...keep, `${PLAN_TAG}${name}|${url}`]
 }
 
-/** Số khoanh trên mặt bằng = số cuối của mã lỗi ("NT2712-6" → 6), nên chỉ có 1 bộ số. */
-export const markNo = (i: Pick<SiteIssue, 'code'>): number => {
+/** Lỗi ghi thẳng trên mặt bằng có mã "NT2712-6" → số ghim 6. Lỗi chụp trước rồi ghim sau giữ mã cũ (SN1012-3), số ghim lưu trong mark.no. */
+export const markNo = (i: Pick<SiteIssue, 'code' | 'mark'>): number => {
+    if (i.mark?.no) return i.mark.no
     const m = /^NT\d{4}-(\d+)$/.exec(String(i.code || ''))
     return m ? Number(m[1]) : 0
 }
 
 /** Số kế tiếp: chạy liên tục cả công trình, không quay về 1 ở lần nghiệm thu sau. */
-export const nextNo = (codes: (string | null | undefined)[]): number => Math.max(0, ...codes.map(code => markNo({ code }))) + 1
+export const nextNo = (issues: Pick<SiteIssue, 'code' | 'mark'>[]): number => Math.max(0, ...issues.map(markNo)) + 1
+
+/** Lỗi sinh ra từ ghim (mã NT…) — gỡ ghim là xoá lỗi; lỗi chụp thì chỉ gỡ khỏi mặt bằng, lỗi vẫn còn. */
+export const bornPinned = (i: Pick<SiteIssue, 'code'>) => /^NT\d{4}-\d+$/.test(String(i.code || ''))
+
+/** Lỗi đang mở đã chụp mà chưa ghim lên mặt bằng, mới nhất trước. */
+export const unpinnedRows = (tasks: Parameters<typeof allIssues>[0]) =>
+    allIssues(tasks).filter(r => !r.issue.mark && r.issue.status !== 'RESOLVED').sort((a, b) => String(b.issue.createdAt).localeCompare(String(a.issue.createdAt)))
 
 export const acceptanceCode = (no: number, isoDate: string) => `NT${isoDate.slice(8, 10)}${isoDate.slice(5, 7)}-${no}`
 
