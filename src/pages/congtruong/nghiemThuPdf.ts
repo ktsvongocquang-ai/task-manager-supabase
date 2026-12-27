@@ -86,8 +86,8 @@ export async function buildAcceptanceSheet(input: AcceptanceSheetInput): Promise
         const nw = im.naturalWidth, nh = im.naturalHeight
         const box = contentBox(im, pg.rows.map(r => r.issue.mark))
         const aw = pw - 20, ah = ph - STRIP - 10
-        // Bản vẽ cao hẹp (nhà phố): xoay ngang nếu nhờ vậy to hơn ít nhất 1/4. Số khoanh vẫn đứng thẳng.
-        const kUp = Math.min(aw / box.w, ah / box.h), kTurn = Math.min(aw / box.h, ah / box.w), turn = kTurn > kUp * 1.25
+        // Bản vẽ cao hẹp (nhà phố): xoay ngang nếu nhờ vậy to hơn ít nhất 15%. Số khoanh vẫn đứng thẳng.
+        const kUp = Math.min(aw / box.w, ah / box.h), kTurn = Math.min(aw / box.h, ah / box.w), turn = kTurn > kUp * 1.15
         const k = turn ? kTurn : kUp, iw = (turn ? box.h : box.w) * k, ih = (turn ? box.w : box.h) * k
         const ix = px + 10 + (aw - iw) / 2, iy = TOP + STRIP + (ah - ih) / 2
         g.save(); g.translate(ix, turn ? iy + ih : iy); if (turn) g.rotate(-Math.PI / 2)
