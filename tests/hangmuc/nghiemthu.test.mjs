@@ -38,3 +38,9 @@ test('gộp lỗi chờ gửi, không trùng; chia tờ theo tầng', () => {
   const pages = L.sheetPages(rows, { 'Lầu 1': 'a', 'Lầu 2': 'b', 'Mái': 'c' }, 1);
   assert.deepEqual(pages.map(p => [p.floor, p.part, p.parts, p.rows[0].no]), [['Lầu 1', 1, 2, 1], ['Lầu 1', 2, 2, 2], ['Lầu 2', 1, 1, 3]]);
 });
+test('tờ hình: 8 hình/tờ, có ảnh sửa thì kèm Trước / Đã sửa, bỏ lỗi không hình', () => {
+  const rows = L.markedRows([{ id: 't', name: 'x', issues: [iss(1), iss(2, { photos: ['a'], photoAfter: 'b' }), iss(3, { photos: ['1', '2', '3', '4', '5', '6', '7'] })] }]);
+  const s = L.photoSheets(rows, { 'Lầu 1': 'p' });
+  assert.deepEqual(s.map(x => x.length), [8, 1]);
+  assert.deepEqual(s[0].slice(0, 3).map(c => [c.row.no, c.tag]), [[2, 'Trước'], [2, 'Đã sửa'], [3, '']]);
+});

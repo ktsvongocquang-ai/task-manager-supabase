@@ -1,4 +1,4 @@
-import { NO_TEAM, allIssues, fold, type IssueRow, type SiteIssue } from './hangMucLogic'
+import { NO_TEAM, allIssues, beforePhotos, fold, type IssueRow, type SiteIssue } from './hangMucLogic'
 
 /**
  * NOTE LỖI NGHIỆM THU — phần tính toán (không đụng giao diện, có test riêng).
@@ -81,4 +81,15 @@ export function sheetPages(rows: MarkedRow[], plans: Record<string, string>, per
         const parts = Math.ceil(mine.length / per)
         return Array.from({ length: parts }, (_, i) => ({ floor, planUrl, rows: mine.slice(i * per, (i + 1) * per), part: i + 1, parts }))
     })
+}
+
+export interface PhotoCell { row: MarkedRow; url: string; tag: string }
+export const PHOTOS_PER_SHEET = 8
+/** Tờ hình đánh số: 8 hình lớn / tờ A3, xếp theo tầng rồi theo số. Đã có ảnh sửa thì đặt cạnh ảnh trước. */
+export function photoSheets(rows: MarkedRow[], plans: Record<string, string>): PhotoCell[][] {
+    const cells = Object.keys(plans).flatMap(f => rows.filter(r => fold(r.issue.floor) === fold(f))).flatMap(row => [
+        ...beforePhotos(row.issue).map(url => ({ row, url, tag: row.issue.photoAfter ? 'Trước' : '' })),
+        ...(row.issue.photoAfter ? [{ row, url: row.issue.photoAfter, tag: 'Đã sửa' }] : []),
+    ])
+    return Array.from({ length: Math.ceil(cells.length / PHOTOS_PER_SHEET) }, (_, i) => cells.slice(i * PHOTOS_PER_SHEET, (i + 1) * PHOTOS_PER_SHEET))
 }

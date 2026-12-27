@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, CheckCircle2, Circle, FileDown, Hand, Loader2, Trash2, Upload, X } from 'lucide-react'
+import { Camera, CheckCircle2, Circle, FileDown, Hand, List, Loader2, Trash2, Upload, X } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import type { SupabaseTask } from '../../hooks/useSiteData'
 import { compressImageToBlob } from '../../utils/imageCompress'
 import { uploadFile } from '../../utils/uploadUtils'
 import { DUE_DAYS, GENERAL_NAME, GENERAL_TAG, beforePhotos, canResolve, fold, isGeneralTask, todayLocal, type SiteIssue } from './hangMucLogic'
-import { ROWS_PER_SHEET, acceptanceCode, markFromDrag, markedRows, nextNo, plansOf, sheetPages, teamColors, withPlan, type MarkedRow, type PlanMark } from './nghiemThuLogic'
+import { ROWS_PER_SHEET, acceptanceCode, markFromDrag, markedRows, nextNo, photoSheets, plansOf, sheetPages, teamColors, withPlan, type MarkedRow, type PlanMark } from './nghiemThuLogic'
 import { noticeNewDefects, onQueueChange, patchIssue, pendingIssues, removeIssue, saveIssue, type PendingIssue } from './issueStore'
 import { pdfFileName, shareOrDownloadPdf } from './defectPdf'
 import { openPlanFile, type PlanSource } from './planImage'
 import { uploadIssuePhoto } from './loiUpload'
+import { ThumbImg } from './Thumb'
 import { VoiceButton } from './VoiceInput'
 import { appendSpoken } from './voiceText'
 
@@ -70,6 +71,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
     const [editing, setEditing] = useState(false)
     const [sel, setSel] = useState<string | null>(null)
     const selected = rows.find(r => r.issue.id === sel) || null
+    const [listOpen, setListOpen] = useState(false)
     const [pdfOpen, setPdfOpen] = useState(false)
     const savedTeams = useRef<string[]>([])
 
@@ -211,7 +213,7 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
         }
         const res = await saveIssue({ projectId, taskId: g.id, taskName: GENERAL_NAME, issue, blobs: v.photos })
         if (res.status === 'error') return 'Không lưu được: ' + res.error
-        setJustSaved(l => [...l, { taskId: g.id, issue }])
+        setJustSaved(l => [...l, { taskId: g.id, issue: { ...issue, photos: v.photos.map(b => URL.createObjectURL(b)) } }])
         if (res.status === 'sent') { savedTeams.current.push(v.team); void onRefreshTask(g.id) }
         else setMsg('Mất sóng, lỗi đã giữ trên máy và sẽ tự gửi.')
         setLast({ team: v.team, surface: v.surface }); setDraft(null); setEditing(false)
@@ -239,6 +241,16 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
         } catch (e) { setMsg(e instanceof Error ? e.message : 'Không tạo được PDF.') }
         finally { setBusy('') }
     }
+
+    /** Danh sách kiểu Pin Map: hình gắn số, bấm vào là nhảy tới đúng chỗ trên bản vẽ. */
+    const issueList = onFloor.length ? onFloor.map(r => { const ph = r.issue.photoAfter || beforePhotos(r.issue)[0]; return (
+        <button key={r.issue.id} onClick={() => { setSel(r.issue.id); setListOpen(false); setMsg('') }} className="w-full flex items-center gap-3 px-3 py-2.5 text-left border-b border-slate-100 active:bg-slate-50">
+            <span className="relative w-14 h-14 shrink-0 rounded-lg bg-slate-100 flex items-center justify-center">
+                {ph && <ThumbImg src={ph} className="w-full h-full rounded-lg object-cover" />}
+                <span className={`min-w-[26px] h-[26px] px-1 rounded-full border-2 border-white text-white text-[13px] font-bold flex items-center justify-center ${ph ? 'absolute top-0 left-0' : ''}`} style={{ background: colorOf(r) }}>{r.no}</span>
+            </span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900 line-clamp-2">{r.issue.title}</span><span className="block text-[13px] text-slate-600 truncate">{r.team}{r.issue.status === 'RESOLVED' ? ' · đã đạt' : r.issue.photoAfter ? ' · chờ kiểm' : ''}</span></span>
+        </button>) }) : <p className="p-4 text-sm text-slate-600">Khoanh chỗ lỗi trên bản vẽ. Dùng Apple Pencil thì bút khoanh, ngón tay kéo bản vẽ.</p>
 
     return (
         <div className="fixed inset-0 z-[70] bg-slate-100 flex flex-col" role="dialog" aria-label="Note lỗi nghiệm thu">
@@ -288,17 +300,14 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
             {planUrl && !editing && !selected && (
                 <div className={`bg-white border-t border-slate-200 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),10px)] md:landscape:flex md:landscape:flex-col ${SIDE}`}>
                     <div className="hidden md:landscape:block flex-1 min-h-0 overflow-y-auto -mx-3 mb-2">
-                        {onFloor.length ? onFloor.map(r => (
-                            <button key={r.issue.id} onClick={() => { setSel(r.issue.id); setMsg('') }} className="w-full flex items-center gap-3 px-3 py-2.5 text-left border-b border-slate-100 active:bg-slate-50">
-                                <span className="min-w-[28px] h-7 px-1.5 rounded-full text-white text-[13px] font-bold flex items-center justify-center" style={{ background: colorOf(r) }}>{r.no}</span>
-                                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900 truncate">{r.issue.title}</span><span className="block text-[13px] text-slate-600 truncate">{r.team}{r.issue.status === 'RESOLVED' ? ' · đã đạt' : ''}</span></span>
-                            </button>)) : <p className="p-4 text-sm text-slate-600">Khoanh chỗ lỗi trên bản vẽ. Dùng Apple Pencil thì bút khoanh, ngón tay kéo bản vẽ.</p>}
+                        {issueList}
                     </div>
                     <div className="flex items-center gap-2">
                     <button onClick={() => setTool('draw')} aria-pressed={tool === 'draw'} className={`flex-1 min-h-[48px] rounded-xl font-bold text-sm whitespace-nowrap flex items-center justify-center gap-2 border ${tool === 'draw' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}`}><Circle className="w-5 h-5" />Khoanh lỗi {no}</button>
                     <button onClick={() => setTool('move')} aria-pressed={tool === 'move'} className={`flex-1 min-h-[48px] rounded-xl font-bold text-sm whitespace-nowrap flex items-center justify-center gap-2 border ${tool === 'move' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}`}><Hand className="w-5 h-5" />Di chuyển</button>
+                    <button onClick={() => setListOpen(true)} disabled={!onFloor.length} aria-label="Danh sách lỗi" className="md:landscape:hidden w-12 min-h-[48px] shrink-0 rounded-xl border border-slate-300 text-slate-700 bg-white flex items-center justify-center disabled:opacity-40"><List className="w-5 h-5" /></button>
                     <button onClick={() => { if (onFloor.length && !askReplace) { setAskReplace(true); setMsg('Tầng này đã khoanh lỗi, đổi bản vẽ khác khổ thì vòng khoanh sẽ lệch. Bấm lần nữa để đổi.') } else fileRef.current?.click() }} disabled={!!busy}
-                        className="min-h-[48px] px-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold flex items-center gap-1.5 bg-white"><Upload className="w-4 h-4" />Đổi</button>
+                        aria-label="Đổi mặt bằng" className="min-h-[48px] px-3 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold flex items-center gap-1.5 bg-white"><Upload className="w-4 h-4" /><span className="hidden md:inline">Đổi</span></button>
                     </div>
                 </div>
             )}
@@ -336,13 +345,18 @@ export const NghiemThuLoi = ({ projectId, projectName, authorName, tasks, teams,
                 <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 content-start">{thumbs.map((t, i) => <button key={i} disabled={!!busy && thumbs.length >= Math.min(source.pages, 40)} onClick={() => savePlan(source, i)} className="border border-slate-300 rounded-lg overflow-hidden"><img src={t} alt="" className="w-full" /><span className="block py-2 text-sm text-slate-700">Trang {i + 1}</span></button>)}</div>
             </div>}
 
+            {listOpen && <div className="absolute inset-0 z-10 bg-white flex flex-col md:landscape:hidden">
+                <div className="p-3 border-b border-slate-200 flex items-center"><b className="flex-1 text-slate-900">Danh sách lỗi {floor} ({onFloor.length})</b><button onClick={() => setListOpen(false)} aria-label="Đóng danh sách" className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center"><X className="w-5 h-5" /></button></div>
+                <div className="flex-1 overflow-y-auto">{issueList}</div>
+            </div>}
+
             {pdfOpen && <div className="absolute inset-0 z-10 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => !busy && setPdfOpen(false)}>
                 <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 pb-[max(env(safe-area-inset-bottom),16px)] space-y-3" onClick={e => e.stopPropagation()}>
                     <div className="font-bold text-slate-900">Xuất tờ A3 cho đội nào?</div>
                     <div className="flex flex-wrap gap-1.5">{['', ...new Set(rows.map(r => r.team))].map(t => <button key={t} onClick={() => setPdfTeam(t)} className={chip(pdfTeam === t)}>{t || 'Tất cả'}</button>)}</div>
                     <label className="flex items-center gap-2 min-h-[44px] text-sm text-slate-800"><input type="checkbox" className="w-5 h-5" checked={pdfDone} onChange={e => setPdfDone(e.target.checked)} />In cả lỗi đã đạt</label>
                     {msg && <p className="text-sm text-rose-700">{msg}</p>}
-                    <button onClick={exportPdf} disabled={!pdfRows.length || !!busy} className="w-full min-h-[52px] rounded-xl bg-[#7A1216] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}{busy || `Xuất ${pdfRows.length} lỗi, ${sheetPages(pdfRows, plans, ROWS_PER_SHEET).length} tờ`}</button>
+                    <button onClick={exportPdf} disabled={!pdfRows.length || !!busy} className="w-full min-h-[52px] rounded-xl bg-[#7A1216] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}{busy || `Xuất ${pdfRows.length} lỗi, ${sheetPages(pdfRows, plans, ROWS_PER_SHEET).length + photoSheets(pdfRows, plans).length} tờ`}</button>
                 </div>
             </div>}
         </div>

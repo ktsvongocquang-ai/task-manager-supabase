@@ -1,5 +1,5 @@
 import { beforePhotos, fold } from './hangMucLogic'
-import { ROWS_PER_SHEET, sheetPages, teamColors, type MarkedRow } from './nghiemThuLogic'
+import { ROWS_PER_SHEET, photoSheets, sheetPages, teamColors, type MarkedRow } from './nghiemThuLogic'
 
 /**
  * TỜ A3 NGANG: bên trái mặt bằng khoanh số, bên phải danh sách theo số (ảnh nhỏ, lỗi, đội, hạn, ô ký đạt).
@@ -22,6 +22,7 @@ export interface AcceptanceSheetInput { projectName: string; label: string; toda
 
 export async function buildAcceptanceSheet(input: AcceptanceSheetInput): Promise<Blob> {
     const pages = sheetPages(input.rows, input.plans, ROWS_PER_SHEET)
+    const photos = photoSheets(input.rows, input.plans), total = pages.length + photos.length
     if (!pages.length) throw new Error('Chưa có lỗi nào để xuất.')
     const colors = teamColors(input.allRows)
     const { default: jsPDF } = await import('jspdf')
@@ -99,10 +100,34 @@ export async function buildAcceptanceSheet(input: AcceptanceSheetInput): Promise
             g.strokeStyle = '#ddd'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, y + ROW); g.lineTo(lx + LIST_W, y + ROW); g.stroke()
         }
         text(`Sửa xong nhắn nhóm Zalo: mã lỗi + "xong" kèm ảnh (VD "${pg.rows[0].issue.code} xong"). Giám sát DQH kiểm tại chỗ rồi mới ký Đạt.`, M, H - 32, 21, 400, '#444')
-        text(`Tờ ${p + 1}/${pages.length}`, W - M, H - 32, 21, 400, '#444', 'right')
+        text(`Tờ ${p + 1}/${total}`, W - M, H - 32, 21, 400, '#444', 'right')
 
         if (p) pdf.addPage('a3', 'landscape')
         pdf.addImage(canvas.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, PW, PH)
+    }
+
+    // Tờ hình: 4 × 2 hình lớn, số trên hình trùng số khoanh trên mặt bằng
+    const GAP = 28, cw = (W - 2 * M - 3 * GAP) / 4, chh = (BOTTOM - 156 - GAP) / 2, ih2 = chh - 104
+    for (let s = 0; s < photos.length; s++) {
+        g.fillStyle = '#fff'; g.fillRect(0, 0, W, H)
+        g.fillStyle = '#7A1216'; g.fillRect(0, 0, W, 12)
+        text(`HÌNH LỖI NGHIỆM THU${photos.length > 1 ? ` (${s + 1}/${photos.length})` : ''}`, M, 78, 42, 700)
+        text(`${input.projectName}   ·   Gửi: ${input.label}   ·   Số trên hình là số khoanh trên mặt bằng`, M, 124, 25, 400, '#444')
+        for (let i = 0; i < photos[s].length; i++) {
+            const { row, url, tag } = photos[s][i], x = M + (i % 4) * (cw + GAP), y = 156 + Math.floor(i / 4) * (chh + GAP)
+            g.fillStyle = '#f1eeea'; g.fillRect(x, y, cw, ih2)
+            const im = await loadImg(url)
+            if (im) { const z = Math.min(cw / im.naturalWidth, ih2 / im.naturalHeight), w = im.naturalWidth * z, h = im.naturalHeight * z; g.drawImage(im, x + (cw - w) / 2, y + (ih2 - h) / 2, w, h) }
+            else text('Không tải được hình', x + cw / 2, y + ih2 / 2, 22, 400, '#666', 'center')
+            badge(row.no, x + 46, y + 46, 32, colors.get(fold(row.team)) || '#C8102E')
+            if (tag) { g.fillStyle = tag === 'Trước' ? '#444' : '#2E7D4F'; g.fillRect(x + cw - 116, y + 14, 102, 38); text(tag, x + cw - 65, y + 41, 22, 700, '#fff', 'center') }
+            const t = wrap(row.issue.title || 'Lỗi chưa mô tả', 23, 700, cw, 2)
+            t.forEach((l, n) => text(l, x, y + ih2 + 32 + n * 27, 23, 700))
+            wrap([row.team, row.issue.floor, row.issue.area].filter(Boolean).join(' · '), 20, 400, cw, 1).forEach(l => text(l, x, y + ih2 + 32 + t.length * 27, 20, 400, '#444'))
+        }
+        text(`Tờ ${pages.length + s + 1}/${total}`, W - M, H - 32, 21, 400, '#444', 'right')
+        pdf.addPage('a3', 'landscape')
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, PW, PH)
     }
     return pdf.output('blob')
 }
